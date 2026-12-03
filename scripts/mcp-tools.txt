@@ -1,4 +1,5 @@
 nexlayer_add_domain_to_profile
+nexlayer_analyze_github_repo
 nexlayer_apply_coupon
 nexlayer_build_and_push_image
 nexlayer_check_credits
@@ -27,6 +28,8 @@ nexlayer_debug_shell_open
 nexlayer_debug_shell_send
 nexlayer_delete_deployment
 nexlayer_deploy
+nexlayer_deployment_activity
+nexlayer_enable_workspace_shell
 nexlayer_feedback
 nexlayer_fetch_result
 nexlayer_generate_api_key
@@ -35,14 +38,19 @@ nexlayer_get_deployment_events
 nexlayer_get_deployment_logs
 nexlayer_get_deployment_workflow
 nexlayer_get_domain_setup_guide
+nexlayer_get_project_by_url
 nexlayer_get_referral
 nexlayer_get_schema
 nexlayer_get_skill_content
 nexlayer_get_skills
 nexlayer_initiate_charge
+nexlayer_install_cli
 nexlayer_list_api_keys
 nexlayer_list_models
+nexlayer_list_projects
 nexlayer_open_billing_portal
+nexlayer_push_local_image
+nexlayer_remote_build
 nexlayer_revoke_api_key
 nexlayer_save_card
 nexlayer_submit_issue

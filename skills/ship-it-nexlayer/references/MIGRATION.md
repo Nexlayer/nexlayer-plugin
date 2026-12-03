@@ -82,16 +82,7 @@ CMD ["node", "server.js"]
 
 **4. Build and Push**
 
-Call `nexlayer_build_and_push_image imageName=your-app tag=v1` — it returns the exact target ref (`registry.nexlayer.io/<your JWT sub>/your-app:v1`) and the login/push commands using your per-user JWT.
-
-```bash
-# Export the JWT the tool returns:
-export NEXLAYER_JWT="…"
-
-docker build --platform linux/amd64 -t registry.nexlayer.io/YOUR_USER_ID/your-app:v1 .
-echo "$NEXLAYER_JWT" | docker login registry.nexlayer.io -u oauth2accesstoken --password-stdin
-docker push registry.nexlayer.io/YOUR_USER_ID/your-app:v1
-```
+Commit the Dockerfile, push it to GitHub, then call `nexlayer_remote_build repoUrl=<your repo> tag=v1`. Poll with the returned `buildId` until it reports **Build Complete**, and use the image reference it gives you (`registry.nexlayer.io/<your user id>/your-app:v1`). No local Docker or registry login is needed.
 
 **5. Create nexlayer.yaml**
 ```yaml
@@ -926,9 +917,9 @@ vars:
 ❌ Error: ImagePullBackOff
 ```
 **Fixes**:
-- Ensure image tag exists: `docker push registry.nexlayer.io/YOUR_USER_ID/app:v1`
-- Re-run `nexlayer_build_and_push_image` to get a fresh JWT, then `echo "$NEXLAYER_JWT" | docker login registry.nexlayer.io -u oauth2accesstoken --password-stdin`
-- Verify image is `linux/amd64`: `docker build --platform linux/amd64`
+- Use the exact image reference from `nexlayer_remote_build`'s **Build Complete** result
+- Make sure that build finished; poll it with its `buildId`
+- Images must be `linux/amd64`
 
 ---
 

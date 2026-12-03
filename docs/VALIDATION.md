@@ -29,18 +29,16 @@ One reference is *deliberately* not byte-identical: `references/MCP-SETUP.md` ca
 
 | Source | Count |
 |--------|-------|
-| `scripts/mcp-tools.txt`, generated from the server's registry + sandbox catalog | 59 |
-| Exposed to a connected Pro client | 55 |
+| `scripts/mcp-tools.txt`, generated from the server source + sandbox catalog (MCP `main` @ `bfa5792`, 2026-12-01) | 67 |
+| Exposed to a connected Pro client (counted 2026-12-03) | 62 |
 
-The four not exposed — `nexlayer_get_balance`, `nexlayer_initiate_charge`, `nexlayer_open_billing_portal`, `nexlayer_save_card` — are registered in the source but gated at runtime. No shipped doc references any of them, so the generated list stays a safe superset for the validator.
+The generated list is a superset by design: it includes the four runtime-gated billing tools (`nexlayer_get_balance`, `nexlayer_initiate_charge`, `nexlayer_open_billing_portal`, `nexlayer_save_card`) and `nexlayer_push_local_image`, which belongs to the separate local `nexlayer-push` binary, not the hosted server. No shipped doc tells an agent to call any of them.
 
-`nexlayerAI_list_sandboxes` returns 6 sandboxes; their `deploy_tool` names match the six `nexlayerAI_deploy_*` entries generated from the catalog slugs exactly.
+`nexlayerAI_list_sandboxes` returns 6 sandboxes; their `deploy_tool` names match the six `nexlayerAI_deploy_*` entries generated from the catalog slugs.
 
-## 4. Confirmed live: the upstream tool-name defect
+## 4. Resolved: the debug skill's app lookup
 
-`skills/debug-nexlayer/SKILL.md` tells the agent to call `nexlayer_get_deployments` (twice) to resolve `applicationName` from a domain. That tool is **not in the live tool list and not registered anywhere in the server source**. `references/MCP-SETUP.md` also advertises a "List deployments" capability that has no tool behind it.
-
-An agent following the skill will call a tool that does not exist. Tracked in `scripts/known-canon-issues.txt`; needs a fix upstream in `Nexlayer/claudecode-mcp-go`.
+Earlier canon told the agent to call a list-deployments tool that no handler registers. Patch `0005` points it at `nexlayer_get_project_by_url` and `nexlayer_list_projects`, which are live. Still to fix upstream.
 
 ## 5. Undocumented v2 schema gate — highest-impact finding
 

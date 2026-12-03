@@ -14,7 +14,7 @@
       "properties": {
         "version": {
           "type": ["number", "string"],
-          "description": "Schema version. Set to 2.0 to enable the v2 fields (resources, resourceType, replicas, subdomain). When omitted or set to any other value, those fields are ignored and the deployment uses the v1 behavior.",
+          "description": "Schema version. Set to 2.0 to enable the v2 fields (resources, resourceType, replicas, subdomain, schedule — including resourceType: cronjob with a schedule). When omitted or set to any other value, those fields are ignored and the deployment uses the v1 behavior.",
           "examples": [2.0, "2.0"]
         },
         "name": {
@@ -54,20 +54,31 @@
         },
         "pods": {
           "type": "array",
-          "description": "List of containerized services that make up the application. At least one pod is required. At least one pod must include the 'path' field.",
+          "description": "List of containerized services that make up the application. At least one pod is required. At least one pod must include the 'path' field for external routing — EXCEPT when every pod is a run-to-completion workload (resourceType: job or cronjob), which expose no service and need no path.",
           "minItems": 1,
           "items": {
             "type": "object",
             "required": ["name", "image"],
             "additionalProperties": false,
-            "if": {
-              "properties": { "resourceType": { "const": "job" } },
-              "required": ["resourceType"]
-            },
-            "then": {},
-            "else": {
-              "required": ["servicePorts"]
-            },
+            "allOf": [
+              {
+                "$comment": "servicePorts is required unless the pod runs to completion (job/cronjob).",
+                "if": {
+                  "properties": { "resourceType": { "enum": ["job", "cronjob"] } },
+                  "required": ["resourceType"]
+                },
+                "then": {},
+                "else": { "required": ["servicePorts"] }
+              },
+              {
+                "$comment": "a cronjob must declare a schedule.",
+                "if": {
+                  "properties": { "resourceType": { "const": "cronjob" } },
+                  "required": ["resourceType"]
+                },
+                "then": { "required": ["schedule"] }
+              }
+            ],
             "properties": {
               "name": {
                 "type": "string",
@@ -222,10 +233,15 @@
               },
               "resourceType": {
                 "type": "string",
-                "description": "Workload type for this pod. 'deployment' (default) is for stateless pods — replicas are interchangeable and can be rescheduled freely. 'statefulset' is for pods that need stable network identity, ordered startup/shutdown, and durable per-instance storage — required for databases, queues, and other stateful workloads (Postgres, MySQL, Mongo, Redis cluster, Kafka, etc.). If a pod mounts a persistent volume and holds local state, prefer 'statefulset'. 'daemonset' runs exactly one pod per node — for node-level agents such as log shippers, metrics collectors, and networking sidecars. 'job' runs to completion and does not restart on success — for batch or one-off tasks such as database migrations, seeding, and backups.",
-                "enum": ["deployment", "statefulset", "daemonset", "job"],
+                "description": "Workload type for this pod (v2 only — requires application.version 2.0). 'deployment' (default) is for stateless pods — replicas are interchangeable and can be rescheduled freely. 'statefulset' is for pods that need stable network identity, ordered startup/shutdown, and durable per-instance storage — required for databases, queues, and other stateful workloads (Postgres, MySQL, Mongo, Redis cluster, Kafka, etc.). If a pod mounts a persistent volume and holds local state, prefer 'statefulset'. 'daemonset' runs exactly one pod per node — for node-level agents such as log shippers, metrics collectors, and networking sidecars. 'job' runs to completion and does not restart on success — for batch or one-off tasks such as database migrations, seeding, and backups. 'cronjob' runs to completion on a recurring schedule — requires the 'schedule' field. Like 'job', a 'cronjob' exposes no network service, so servicePorts is optional.",
+                "enum": ["deployment", "statefulset", "daemonset", "job", "cronjob"],
                 "default": "deployment",
-                "examples": ["deployment", "statefulset", "daemonset", "job"]
+                "examples": ["deployment", "statefulset", "daemonset", "job", "cronjob"]
+              },
+              "schedule": {
+                "type": "string",
+                "description": "Cron schedule for a cronjob pod (v2 only). REQUIRED when resourceType is 'cronjob', ignored otherwise. Either a standard 5-field cron expression 'minute hour day-of-month month day-of-week' (e.g. '0 3 * * *' for 3am daily, '*/5 * * * *' every 5 minutes, '0 9 * * 1-5' weekdays at 9am) or a macro: @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly.",
+                "examples": ["0 3 * * *", "*/5 * * * *", "0 9 * * 1-5", "@daily", "@hourly"]
               },
               "replicas": {
                 "type": "integer",

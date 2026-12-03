@@ -92,7 +92,7 @@ registryLogin:
 
 List of containerized services. At least one pod required.
 
-**Constraint:** At least one pod must include the `path` field (web-facing).
+**Constraint:** At least one pod must include the `path` field (web-facing) — unless every pod is a run-to-completion `job`/`cronjob`, which expose no service and need no path.
 
 ### Pod Object Schema
 
@@ -101,14 +101,15 @@ pods:
   - name: string                # Required
     image: string               # Required
     path: string | null         # Optional (but one pod needs it)
-    servicePorts: array         # Required (except resourceType: job)
+    servicePorts: array         # Required (except resourceType: job/cronjob)
     vars: object                # Optional
     volumes: array              # Optional
     secrets: array              # Optional
     entrypoint: string          # Optional
     command: string             # Optional
     useGPU: boolean             # Optional
-    resourceType: string        # Optional ("deployment" | "statefulset" | "daemonset" | "job")
+    resourceType: string        # Optional, v2 only ("deployment" | "statefulset" | "daemonset" | "job" | "cronjob")
+    schedule: string            # v2 only; required when resourceType: cronjob (5-field cron or @macro)
     replicas: integer           # Optional
     resources: object           # Optional
 ```
@@ -177,7 +178,7 @@ path: /admin      # Admin panel
 path: /graphql    # GraphQL endpoint
 ```
 
-**Note:** At least one pod in the application must have a `path` defined.
+**Note:** At least one pod in the application must have a `path` defined — except when every pod is a `job`/`cronjob` (run-to-completion, no routing).
 
 ### `subdomain` (Optional)
 
@@ -203,7 +204,7 @@ subdomain: web.api    # dotted multi-label
 List of port numbers exposed by the pod.
 
 **Constraints:**
-- At least one port required — unless `resourceType: job`, which runs to completion and exposes no service, so `servicePorts` may be omitted
+- At least one port required — unless `resourceType: job` or `cronjob`, which run to completion and expose no service, so `servicePorts` may be omitted
 - Maximum 2768 ports
 - Valid range: 1-65535
 
@@ -383,15 +384,16 @@ command: gunicorn -w 4 -b 0.0.0.0:8000 app:app
 command: ollama serve
 ```
 
-### `resourceType` (Optional)
+### `resourceType` (Optional, v2 only)
 
-Workload type for this pod. Controls scheduling, identity, and storage semantics.
+Workload type for this pod. Controls scheduling, identity, and storage semantics. **Requires `application.version: 2.0`** — on a v1 manifest it (and `schedule`) are ignored.
 
 **Values:**
 - `deployment` (default) — Stateless. Replicas are interchangeable. Pods can be rescheduled freely and replicas can scale up/down at any time. Use for web/API tiers, workers, and anything that doesn't write durable local state.
 - `statefulset` — Stateful. Each replica gets a stable name (`name-0`, `name-1`, …), a stable network identity, and its own persistent volume that survives rescheduling. Replicas start and stop in order. Use for databases, queues, and any pod that must own durable per-instance storage or be addressable by a fixed name.
 - `daemonset` — One pod per node. Exactly one replica runs on every node, and replicas are added or removed as nodes join or leave. Use for node-level agents such as log shippers, metrics collectors, and networking sidecars.
 - `job` — Runs to completion. The pod runs its task once and is not restarted on success. Use for batch or one-off work such as database migrations, data seeding, and backups.
+- `cronjob` — Runs to completion on a recurring schedule. Requires a `schedule` (cron string). Like `job`, it exposes no network service, so `servicePorts` is optional. Use for periodic tasks such as backups, report generation, cleanup, and heartbeats.
 
 **Pick `statefulset` when:**
 - The image is a database/queue/store (Postgres, MySQL, Mongo, Redis, RabbitMQ, Kafka, etcd, Elasticsearch, Qdrant, MinIO, Cassandra, ClickHouse, …)
@@ -405,6 +407,10 @@ Workload type for this pod. Controls scheduling, identity, and storage semantics
 **Pick `job` when:**
 - The pod performs a finite task and should exit when done (migrations, seeding, backups)
 - You do not want the workload restarted after it succeeds
+
+**Pick `cronjob` when:**
+- The task must run repeatedly on a schedule (nightly backups, periodic reports, cleanup, heartbeats)
+- Set `schedule` to a 5-field cron expression or an `@macro` (see the `schedule` field)
 
 **Pick `deployment` (or omit) when:**
 - The pod is stateless (no on-disk state, or state lives in an external DB/cache)
@@ -433,11 +439,42 @@ Workload type for this pod. Controls scheduling, identity, and storage semantics
   servicePorts: [8080]
   resourceType: job            # runs once to completion
 
+- name: nightly-backup
+  image: my-backup:v1
+  resourceType: cronjob        # runs on a schedule (no servicePorts needed)
+  schedule: "0 3 * * *"        # 3am daily
+  command: /bin/sh -c "backup.sh"
+
 - name: web
   image: my-app:v1
   path: /
   servicePorts: [3000]
   resourceType: deployment   # or omit — this is the default
+```
+(The full manifest above requires `application.version: 2.0` for `resourceType`/`schedule` to take effect.)
+
+### `schedule` (v2 only)
+
+Cron schedule for a `cronjob` pod. **Required when `resourceType: cronjob`, ignored otherwise.** Requires `application.version: 2.0`.
+
+**Format** — either:
+- A standard 5-field cron expression: `minute hour day-of-month month day-of-week`
+  - `0 3 * * *` — 3:00am every day
+  - `*/5 * * * *` — every 5 minutes
+  - `0 9 * * 1-5` — 9:00am Monday–Friday
+- Or a macro: `@yearly` (`@annually`), `@monthly`, `@weekly`, `@daily` (`@midnight`), `@hourly`
+
+**Example:**
+```yaml
+application:
+  version: 2.0
+  name: cron-test
+  pods:
+    - name: heartbeat
+      image: busybox:latest
+      resourceType: cronjob
+      schedule: "@hourly"
+      command: /bin/sh -c "echo ping"
 ```
 
 ### `replicas` (Optional)

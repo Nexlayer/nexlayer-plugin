@@ -20,7 +20,7 @@ application:
     # FRONTEND - React + Nginx Reverse Proxy
     # =========================================================================
     - name: frontend
-      image: registry.nexlayer.io/<userID>/cat-chat-frontend:f51be2b
+      image: <% REGISTRY %>/cat-chat-frontend:f51be2b
       # Nexlayer-built image with React app served via Nginx
       #
       # Nginx configuration handles:
@@ -46,7 +46,7 @@ application:
     # BACKEND - Node.js + Express + Socket.io
     # =========================================================================
     - name: backend
-      image: registry.nexlayer.io/<userID>/cat-chat-backend:f51be2b
+      image: <% REGISTRY %>/cat-chat-backend:f51be2b
       # Express server with Socket.io for real-time messaging
 
       servicePorts: [3001]
@@ -92,7 +92,7 @@ application:
     # DATABASE - PostgreSQL
     # =========================================================================
     - name: database
-      image: registry.nexlayer.io/<userID>/cat-chat-database:f51be2b
+      image: <% REGISTRY %>/cat-chat-database:f51be2b
       # Custom PostgreSQL image with schema pre-configured
       # Or use official: postgres:15
 

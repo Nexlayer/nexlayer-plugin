@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Advisory check for nexlayer.yaml, run from a file-edit hook.
 
-Why this exists: the server-side `nexlayer_validate_yaml` returns VALID for
-several things the deployment contract calls hard constraints — an image with no
-tag, an empty `servicePorts`, no pod exposing `path`, an invalid pod name, and
-unknown fields. Those surface as a failed deploy minutes later instead. This
-catches them at the moment the file is written. See docs/VALIDATION.md.
+Why this exists: it catches the deployment contract's hard constraints — an
+image with no tag, an empty `servicePorts`, no pod exposing `path`, an invalid
+pod name, unknown fields — the moment the file is written, with no round trip
+to the server. Servers before MCP `afc0484` (2026-12-01) returned VALID for
+several of them, and this check still helps on any host that has not yet
+called `nexlayer_validate_yaml`. See docs/VALIDATION.md.
 
 Contract with the host:
   * hook payload arrives as JSON on stdin (shape differs per host) or paths in argv

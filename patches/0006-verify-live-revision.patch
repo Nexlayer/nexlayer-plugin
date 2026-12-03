@@ -1,0 +1,15 @@
+diff --git a/skills/ship-it-nexlayer/SKILL.md b/skills/ship-it-nexlayer/SKILL.md
+index 6f69773..0ef0ed1 100644
+--- a/skills/ship-it-nexlayer/SKILL.md
++++ b/skills/ship-it-nexlayer/SKILL.md
+@@ -71,8 +71,8 @@ USER REQUEST
+ 6. Create `nexlayer.yaml` in project root (use the image reference from step 4)
+ 7. `nexlayer_validate_yaml` — MUST pass before deploy
+ 8. `nexlayer_deploy` — deploy the YAML
+-9. `nexlayer_check_deployment_status` — verify pods are running
+-10. Display live URL
++9. `nexlayer_check_deployment_status applicationName=<name> environment=<Environment from the deploy response>` — pod state, with the error when a pod is crashing. For the container's own output, call `nexlayer_get_deployment_logs`.
++10. Open the live URL yourself before reporting it. Fetch it (or a health/version endpoint) and confirm it serves the revision you just deployed, not only an HTTP 200: during an update the previous version can keep answering for a minute or more. Keep the last `nexlayer.yaml` that worked. If an update does not come up, deploying that file again restores the app.
+ 
+ ## Pre-Deployment Checklist
+ 

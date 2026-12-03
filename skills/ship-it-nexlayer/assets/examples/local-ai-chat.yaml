@@ -23,10 +23,14 @@
 # CRITICAL: Understanding REACT_APP_* with .pod DNS
 # ============================================================================
 #
-# This example uses REACT_APP_API_URL: http://ollama.pod:11434
+# This example uses OLLAMA_PROXY_URL: http://ollama.pod:11434 — deliberately
+# NOT named REACT_APP_API_URL (see the vars block below for why), even
+# though the pattern it demonstrates is the same one a REACT_APP_* var
+# would need if you went that route.
 #
-# ⚠️  IMPORTANT: This ONLY works if your React container includes a
-#     SERVER-SIDE component that proxies requests to Ollama!
+# ⚠️  IMPORTANT: a .pod address only works in a var read by a SERVER-SIDE
+#     component (here, kd-chat's proxy) — never one Create React App inlines
+#     into the browser bundle, which is what a REACT_APP_* name signals.
 #
 # Two valid architectures for this pattern:
 #
@@ -34,10 +38,10 @@
 # ──────────────────────────────────────────────────────────
 #   1. Browser calls kd-chat at /api/chat (relative URL)
 #   2. kd-chat's nginx/express proxies to ollama.pod:11434
-#   3. REACT_APP_API_URL is used by the SERVER, not browser
+#   3. OLLAMA_PROXY_URL is used by the SERVER, not browser
 #
 #   In this case, the React app code should use relative URLs:
-#     fetch('/api/chat', { ... })  // NOT process.env.REACT_APP_API_URL
+#     fetch('/api/chat', { ... })  // NOT a REACT_APP_* var
 #
 # ARCHITECTURE B: Direct Browser Calls (requires <% URL %>)
 # ──────────────────────────────────────────────────────────
@@ -116,14 +120,25 @@ application:
         # -------------------------------------------------------------------
         # OLLAMA CONNECTION (Server-Side)
         # -------------------------------------------------------------------
-        REACT_APP_API_URL: http://ollama.pod:11434
+        # Deliberately NOT named REACT_APP_API_URL, even though Architecture A
+        # above uses that name to explain the concept: Create React App's
+        # build tooling doesn't care what a var is named, but a REACT_APP_*
+        # name is a strong, easy-to-misread signal that it's meant for the
+        # browser bundle. This value is read server-side ONLY (the proxy),
+        # so it gets a name that doesn't invite a future client-side read by
+        # mistake — which is exactly the failure mode Architecture A warns
+        # about two paragraphs up.
+        OLLAMA_PROXY_URL: http://ollama.pod:11434
         # This works because:
         #   1. The kd-chat container has a proxy server
         #   2. The proxy runs SERVER-SIDE where .pod DNS resolves
         #   3. React app uses relative URLs that hit this proxy
         #
         # ⚠️ If your React app calls this URL directly from browser JS,
-        #    it will FAIL! Use <% URL %> pattern instead (see notes above)
+        #    it will FAIL! Use <% URL %> pattern instead (see notes above) —
+        #    and if you need a var read by the browser build, give it a
+        #    REACT_APP_/NEXT_PUBLIC_/VITE_ name and a <% URL %> value, never
+        #    a .pod address.
 
         NODE_ENV: production
         # Standard Node.js production flag

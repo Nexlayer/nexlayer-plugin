@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-03)
+
+Synced to the Nexlayer MCP server `main` @ `bfa5792` (2026-12-01) and tightened around what agents got wrong in real deploys.
+
+- **Build without Docker.** The skills, the `nexlayer-deploy` subagent, and `SECURITY.md` now use `nexlayer_remote_build`: images build on Nexlayer and push to the user's registry, with no local Docker, no registry login, and no credential in the agent's hands. The old JWT-login instructions are gone from every shipped file (patch `0008`).
+- **Done means the URL serves the new revision.** `ship-it-nexlayer` step 10, the subagent, and `/ship-it-nexlayer` now fetch the live URL and check the revision before reporting, and keep the last working `nexlayer.yaml` to redeploy if an update does not come up (patch `0006`).
+- **Status calls that work first time.** Step 9 names `applicationName` and `environment`, and points to `nexlayer_get_deployment_logs` for a crash's cause (patch `0006`).
+- **Debug skill finds the app.** It now uses `nexlayer_get_project_by_url` / `nexlayer_list_projects` instead of a tool that does not exist (patch `0005`).
+- **Skills trigger on the right requests.** Both descriptions say what and when (patch `0007`).
+- Upstream changes picked up: `cronjob` resource type and `schedule`, all-job manifests need no `path`, fuller `LAUNCHFILE-SCHEMA.md` and JSON schema, fixed `websocket-chat` and `local-ai-chat` examples.
+- `nexlayer.yaml` rule: covers `cronjob`/`schedule`, and says plainly that validation cannot see inside an image.
+- Listing copy no longer states a tool count (it changes with each server release); `docs/VALIDATION.md` has the counted numbers (62 live for a Pro client on 2026-12-03).
+- Patch `0001` regenerated (upstream fixed Cline); `known-canon-issues.txt` entry for the missing list-deployments tool removed.
+
 ## 1.0.0
 
 First release.

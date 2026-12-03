@@ -216,6 +216,8 @@ pods:
 
 **Why it fails:** Nexlayer needs at least one pod to route external HTTP traffic to. Without a `path`, the deployment has no entry point.
 
+**Exception:** A manifest where every pod is a run-to-completion workload (`resourceType: job` or `cronjob`) exposes no service and needs no `path` — this rule does not apply.
+
 **Impact:** Deployment rejected
 
 **❌ Wrong:**
@@ -487,7 +489,7 @@ application:
 - `pod.name` - Pod identifier
 - `pod.image` - Container image with tag
 - `pod.servicePorts` - Array of ports (min 1)
-- At least one pod must have `path`
+- At least one pod must have `path` (unless every pod is a `job`/`cronjob`, which need no path)
 
 ---
 

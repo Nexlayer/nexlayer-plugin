@@ -21,7 +21,7 @@ The hook script is the only code this plugin runs on your machine. It reads the 
 
 ## Credentials
 
-The plugin never stores, transports, or logs a credential. Authentication happens between your client and `mcp.nexlayer.ai` over OAuth/SSO, and container-registry auth uses a short-lived per-user token issued by the `nexlayer_build_and_push_image` tool. Every API key, password, and token in the examples under `skills/` is a placeholder (`sk-1234567890abcdef`, `ghp_xxxx`) — none is real, and none should be copied into a real deployment.
+The plugin never stores, transports, or logs a credential. Authentication happens between your client and `mcp.nexlayer.ai` over OAuth/SSO, and images are built and pushed on Nexlayer by the `nexlayer_remote_build` tool, so no registry credential ever reaches your agent or your shell. Every API key, password, and token in the examples under `skills/` is a placeholder (`sk-1234567890abcdef`, `ghp_xxxx`) — none is real, and none should be copied into a real deployment.
 
 Examples show plaintext values in `vars:` so the YAML shape is readable. In a real deployment, put anything sensitive in `secrets:`, not `vars:`.
 

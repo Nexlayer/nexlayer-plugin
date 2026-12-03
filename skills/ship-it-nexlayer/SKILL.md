@@ -1,6 +1,6 @@
 ---
 name: ship-it-nexlayer
-description: Deploy any containerized application to Nexlayer AI Cloud Platform
+description: Deploy any containerized app to Nexlayer and return a live URL. Use when the user says ship, deploy, host, publish, or launch an app, or names Nexlayer.
 license: MIT
 metadata:
   author: nexlayer
@@ -31,11 +31,12 @@ USER REQUEST
 | App name | `^[a-z][a-z0-9.-]{2,63}$` | `my-app` ✅ `MyApp` ❌ |
 | Pod name | `^[a-z][a-z0-9-]{1,63}$` | `api` ✅ `API` ❌ |
 | Image | Must include `:tag` | `nginx:latest` ✅ `nginx` ❌ |
-| servicePorts | Required array, min 1 (optional for `resourceType: job`) | `[3000]` ✅ |
-| path | At least one pod must have it | `path: /` |
+| servicePorts | Required array, min 1 (optional for `resourceType: job`/`cronjob`) | `[3000]` ✅ |
+| path | At least one pod must have it (except all-`job`/`cronjob` manifests, which need no path) | `path: /` |
 | subdomain | Optional DNS label; requires `application.url` (custom domain) | `subdomain: api` |
 | Volume size | `^[0-9]+(Mi\|Gi)$` | `10Gi` ✅ `10gb` ❌ |
-| resourceType | Optional: `deployment` (default), `statefulset` (databases/queues), `daemonset` (one pod per node), or `job` (run-to-completion) | `resourceType: statefulset` |
+| resourceType | Optional (v2 only): `deployment` (default), `statefulset` (databases/queues), `daemonset` (one pod per node), `job` (run-to-completion), or `cronjob` (recurring, needs `schedule`) | `resourceType: cronjob` |
+| schedule | v2 only; required for `cronjob`. 5-field cron or `@macro` | `schedule: "0 3 * * *"` |
 | Replicas | Optional integer ≥ 1 (default 1). Stateless pods only | `replicas: 3` |
 | Resources (optional) | K8s units: cpu `500m`/`1`, memory `512Mi`/`1Gi` | `resources: { requests: { cpu: 500m, memory: 512Mi }, limits: { cpu: 2, memory: 1Gi } }` |
 | PostgreSQL volume | Mount to `/var/lib/postgresql/data` + `PGDATA: /var/lib/postgresql/data/pgdata` | Data dir must be a subdirectory of the mount |
@@ -65,13 +66,13 @@ USER REQUEST
 3. Generate/update Dockerfiles — see reference: BUILD-AND-PUSH. Must target `linux/amd64`.
 
 **MCP TOOLS (Steps 4-10):**
-4. `nexlayer_build_and_push_image imageName=<repo> tag=<version>` — returns the exact target reference (`registry.nexlayer.io/<userID>/<repo>:<tag>`, derived from your JWT) and ready-to-run commands for **Crane**, **Kaniko**, or **Docker**. Registry auth is per-user JWT (username `oauth2accesstoken`, password passed via `--password-stdin`). Use an immutable tag (e.g. `v0.0.1` or a git SHA) — `latest` is rejected. Prefer Crane or Kaniko; Docker only if already installed. Do NOT ask users to install Docker Desktop.
+4. `nexlayer_remote_build repoUrl=<github url> tag=<version>` — builds the repo's committed Dockerfile on Nexlayer's build cluster and pushes the image to the user's registry. **No local Docker, no registry login, no credentials.** It returns a `buildId`; call it again with `buildId=<id>` until it reports **Build Complete** with the exact image reference (`registry.nexlayer.io/<userID>/<repo>:<tag>`) and digest. Use an immutable tag (e.g. `v0.0.1` or a git SHA) — `latest` is rejected. Pass `dockerfile` / `contextPath` for monorepos. A committed Dockerfile is always used as-is; if the repo has none, the build service generates one with a model (falling back to built-in templates for Go, Node, Python, Java, Rust, Ruby, PHP, .NET, Elixir, C/C++). For anything non-trivial, commit your own Dockerfile (step 3) and push it to GitHub. `nexlayer_build_and_push_image` only previews the target reference; it never returns a credential and never pushes. Do NOT run `docker login` / `docker push` or put tokens in shell commands.
 5. `nexlayer_get_schema` — get valid YAML structure
 6. Create `nexlayer.yaml` in project root (use the image reference from step 4)
 7. `nexlayer_validate_yaml` — MUST pass before deploy
 8. `nexlayer_deploy` — deploy the YAML
-9. `nexlayer_check_deployment_status` — verify pods are running
-10. Display live URL
+9. `nexlayer_check_deployment_status applicationName=<name> environment=<Environment from the deploy response>` — pod state, with the error when a pod is crashing. For the container's own output, call `nexlayer_get_deployment_logs`.
+10. Open the live URL yourself before reporting it. Fetch it (or a health/version endpoint) and confirm it serves the revision you just deployed, not only an HTTP 200: during an update the previous version can keep answering for a minute or more. Keep the last `nexlayer.yaml` that worked. If an update does not come up, deploying that file again restores the app.
 
 ## Pre-Deployment Checklist
 
@@ -154,16 +155,7 @@ For permanent deployments: `nexlayer_check_domain_configuration` → `nexlayer_a
 
 ## Registry Login
 
-Registry auth is **per-user JWT**, not a shared credential. Call `nexlayer_build_and_push_image` to get the target image reference and ready-to-run login commands. The username is always `oauth2accesstoken`; the password is the user's session JWT, passed via `--password-stdin` so it never hits shell history.
-
-```bash
-# Crane (recommended)
-# Install: brew install crane (macOS) or go install github.com/google/go-containerregistry/cmd/crane@latest
-echo "$NEXLAYER_JWT" | crane auth login registry.nexlayer.io -u oauth2accesstoken --password-stdin
-
-# Docker (if already installed)
-echo "$NEXLAYER_JWT" | docker login registry.nexlayer.io -u oauth2accesstoken --password-stdin
-```
+There is no registry login step. Images are built and pushed server-side by `nexlayer_remote_build`, which uses the user's session internally; no token is ever shown to or handled by the agent. Never copy a session JWT into a shell command.
 
 Image format: `registry.nexlayer.io/<userID>/<repo>:<tag>` — `<userID>` is derived from your JWT `sub` claim; `<tag>` must be immutable (`latest` rejected).
 

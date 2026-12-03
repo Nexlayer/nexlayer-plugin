@@ -28,7 +28,7 @@ name: my-app.v2
 
 **Error:** `At least one pod must include the 'path' field`
 
-**Cause:** No pod has a web-facing route defined.
+**Cause:** No pod has a web-facing route defined. (Does not apply when every pod is a `job`/`cronjob` — those run to completion, expose no service, and need no `path`.)
 
 **Solution:** Add `path: /` to your main web-facing pod:
 ```yaml
