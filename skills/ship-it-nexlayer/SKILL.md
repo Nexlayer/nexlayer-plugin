@@ -138,7 +138,7 @@ Never write a real secret into a file that gets committed, and never ask the use
   - **Internal-only values** (a database password the app creates itself): on the **first** deploy, generate one with letters and digits only (`openssl rand -hex 24`; other characters break connection URLs and YAML) and save it as `NAME=value` in the repo's `.env`, after checking `.env` is in `.gitignore`.
     - Every later deploy must send the same value: the database keeps the password it started with, so a new one locks the app out of its own data and takes it down.
     - **The app already exists** (it's in `nexlayer_list_projects`) **but `.env` doesn't have the value** (a fresh clone, another machine): never generate a new one. Read it from the running database (debug-nexlayer: open a shell on the db pod, `printenv POSTGRES_PASSWORD`) or ask the user, then save it to `.env`.
-  - **Values from outside** (a payment or AI provider key): read the user's own `.env` or environment, without printing the value. If it isn't there, tell the user which key is needed and where it goes.
+  - **Values from outside** (a payment or AI provider key): never look for them on the user's machine. Leave them out of the file you send, deploy, then tell the user each key the app needs, by name, and ask them to add it in the dashboard, under the app's **Secrets** tab, and click **Sync to cluster**. Check every service again once they've restarted.
 - **What Nexlayer does with a `${NAME}` that's still there:** it looks for a variable called `NAME` in any pod's `vars` in the same file. If none exists, the deploy is refused: `Cannot reference variable ${NAME} … unknown`.
 
 ## Updating an app
