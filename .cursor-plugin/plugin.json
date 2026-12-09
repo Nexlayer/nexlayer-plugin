@@ -1,7 +1,7 @@
 {
   "name": "nexlayer",
   "displayName": "Nexlayer",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Deploy any containerized application to Nexlayer and get a live URL — without leaving your editor.",
   "author": {
     "name": "Nexlayer",
