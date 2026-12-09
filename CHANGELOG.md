@@ -9,6 +9,7 @@ Ready for directory submission: the skills are rewritten, and the plugin no long
 - **Wrappers match v4.** `/ship-it-nexlayer`, the `nexlayer-deploy` subagent and the Cursor rule follow the six steps and the v4 rules.
 - **Listing metadata.** The Claude manifest has an `icon`; the README says what data the plugin sends.
 - **Patches 0001–0008 removed:** v4 includes their fixes.
+- **License: Apache 2.0** (was MIT), with a `NOTICE` that keeps the Nexlayer name and logo out of the grant. Earlier versions stay MIT.
 
 ## 1.1.0 (2026-12-03)
 

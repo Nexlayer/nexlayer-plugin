@@ -1,7 +1,7 @@
 ---
 name: ship-it-nexlayer
 description: Deploy any app to Nexlayer and hand back a live URL that works. Use when the user says ship, deploy, host, publish, put it online or launch, names Nexlayer, or asks to update an app already on Nexlayer.
-license: MIT
+license: Apache-2.0
 metadata:
   author: nexlayer
   version: "4.0.0"

@@ -126,4 +126,4 @@ docs/VALIDATION.md            Results of testing the bundle against the live MCP
 docs/SECURITY-REVIEW.md       Pre-publication security review
 ```
 
-MIT licensed. Security reports go to support@nexlayer.com — see [SECURITY.md](SECURITY.md).
+Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE). Security reports go to support@nexlayer.com — see [SECURITY.md](SECURITY.md).

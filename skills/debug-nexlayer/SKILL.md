@@ -1,7 +1,7 @@
 ---
 name: debug-nexlayer
 description: Find out why an app on Nexlayer is down, crashing, erroring or behaving wrong, and fix it. Use when a deployed Nexlayer app doesn't load, returns errors, loses data, or the user says it's broken.
-license: MIT
+license: Apache-2.0
 metadata:
   author: nexlayer
   version: "2.0.0"

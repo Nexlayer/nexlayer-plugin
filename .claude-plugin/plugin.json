@@ -13,7 +13,7 @@
   "documentationUrl": "https://nexlayer.com/docs",
   "supportUrl": "https://nexlayer.com/contact",
   "repository": "https://github.com/Nexlayer/nexlayer-plugin",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "privacyPolicyUrl": "https://nexlayer.com/legal/privacy",
   "termsOfServiceUrl": "https://nexlayer.com/legal/terms",
   "keywords": [
