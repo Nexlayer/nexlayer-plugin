@@ -4,15 +4,15 @@ globs: "**/nexlayer.yaml,**/nexlayer.yml"
 alwaysApply: false
 ---
 
-You are editing a Nexlayer deployment file. The platform validates it before deploying, so a wrong guess costs a round trip. These constraints come from the `ship-it-nexlayer` skill — load it for anything beyond a field edit.
+You are editing a Nexlayer deployment file. These constraints come from the `ship-it-nexlayer` skill; load it (and its `LAUNCHFILE-SCHEMA` reference) for anything beyond a field edit.
 
-- Run `nexlayer_validate_yaml` after every edit and before `nexlayer_deploy`. VALID is necessary, not sufficient. Validation reads only the file: it cannot see inside the image, so a wrong start command or a missing file passes and fails at deploy. Check the constraints below yourself too, and confirm the live URL after deploy.
-- App name `^[a-z][a-z0-9.-]{2,63}$`; pod name `^[a-z][a-z0-9-]{1,63}$`. Pod names become DNS labels, so uppercase or underscores break at deploy time even though validation passes.
-- `resources`, `resourceType`, `schedule`, `replicas`, and `subdomain` only take effect when `application.version: 2.0` is set. Without it the platform silently ignores them and applies v1 behavior. `subdomain` additionally requires `application.url`.
-- Every image needs an explicit immutable tag. `latest` is rejected, and builds must target `linux/amd64`.
-- `servicePorts` is required (except `resourceType: job`/`cronjob`), and at least one pod needs a `path` or nothing is reachable (manifests made only of jobs/cronjobs need none). `cronjob` needs a `schedule`.
-- Volume sizes match `^[0-9]+(Mi|Gi)$`.
-- PostgreSQL: mount at `/var/lib/postgresql/data` and set `PGDATA: /var/lib/postgresql/data/pgdata` — the data directory must be a subdirectory of the mount.
-- Server-to-server URLs use `.pod` DNS (`db.pod:5432`). Anything a browser reads — `NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`, CORS origins, OAuth callbacks — uses `<% URL %>`. `<% DOMAIN %>` is the same value without the scheme.
-- No `localhost` or `127.0.0.1` in any var. Servers bind `0.0.0.0`.
-- Secrets go in `secrets`, not `vars`.
+- Run `nexlayer_validate_yaml` after every edit and before `nexlayer_deploy`. VALID is necessary, not sufficient: it doesn't catch the next four.
+- `command` and `entrypoint` are one string each, never a list. Only double quotes group words: `command: '-c "npm run migrate && npm start"'`.
+- Only known fields. `env:` or any other unknown field is dropped silently.
+- Databases and anything with data: `application.version: 2.0`, `resourceType: statefulset`, a volume, no `path`. PostgreSQL mounts `/var/lib/postgresql/data` with `PGDATA: /var/lib/postgresql/data/pgdata`.
+- On a public pod the first `servicePorts` entry is the port the app listens on, on `0.0.0.0`.
+- `resources`, `resourceType`, `schedule`, `replicas` and `subdomain` only work with `application.version: 2.0`. `subdomain` also needs `application.url`.
+- App name lowercase letters, digits and `-`; pod names `^[a-z][a-z0-9-]{1,63}$`. Exactly one pod has `path: /`.
+- Images carry an immutable tag (never `latest`) and are `linux/amd64`.
+- Service to service: `<name>.pod:<port>` in `vars`, never `localhost`. The public URL is `<% URL %>`, with the spaces. Browser code calls the API with a relative path (`/api`); `NEXT_PUBLIC_*`, `VITE_*` and `REACT_APP_*` are fixed when the image is built.
+- Secrets are `${NAME}` in the file, never literal values. `vars` is a map, not a list.

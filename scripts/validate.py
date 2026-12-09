@@ -325,87 +325,38 @@ def check_generated_mirrors() -> None:
             fail(f"{dest.relative_to(ROOT)}: stale — run scripts/gen-host-components.py")
 
 
-HOOK_SCRIPT = re.compile(r"[\w./${}-]*hooks/([\w.-]+\.(?:py|sh))")
-
-# The shared default `hooks/hooks.json` is read by Claude Code (always — even when
-# the manifest points elsewhere, verified from a --debug session) and by Codex. They
-# share one nested schema. Cursor reads a flat schema and honours a manifest pointer,
-# so it gets `hooks/cursor.json`. Getting these crossed produces a WARN on every
-# session start for every user, which no schema check will catch.
-NESTED_EVENTS = {"PostToolUse", "PreToolUse", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit"}
-FLAT_EVENTS = {"afterFileEdit", "postToolUse", "preToolUse", "sessionStart", "stop"}
-HOST_HOOK_FILES = ("hooks/hooks.json", "hooks/cursor.json")
+# The plugin runs no code on the user's machine. Claude's plugin directory accepts
+# local code (hooks, local MCP launchers) only from Verified organizations, and a
+# hook is a permanent security and Windows-support cost. The yaml checks it used
+# to run live in the skill and belong in the server-side validator.
+LOCAL_CODE_DIRS = ("hooks", "bin", "servers")
 
 
-def check_hooks() -> None:
-    """Every hook file names a script that exists and is executable."""
-    for rel in HOST_HOOK_FILES:
-        doc = load_json(ROOT / rel)
-        if doc is None:
-            fail(f"{rel}: missing")
-            continue
-        names = set(HOOK_SCRIPT.findall(json.dumps(doc)))
-        if not names:
-            fail(f"{rel}: names no hook script")
-        for name in sorted(names):
-            script = ROOT / "hooks" / name
-            if not script.is_file():
-                fail(f"{rel}: hook script hooks/{name} not found")
-            elif not os.access(script, os.X_OK):
-                fail(f"{rel}: hook script hooks/{name} is not executable")
+def check_no_local_code() -> None:
+    for d in LOCAL_CODE_DIRS:
+        if (ROOT / d).exists():
+            fail(f"{d}/: the plugin ships no code that runs on the user's machine")
+    if (ROOT / "hooks.json").exists():
+        fail("hooks.json: the plugin ships no hooks")
+    for rel in ("plugin.json", ".claude-plugin/plugin.json", ".cursor-plugin/plugin.json",
+                ".codex-plugin/plugin.json", ".devin-plugin/plugin.json"):
+        doc = load_json(ROOT / rel) or {}
+        if "hooks" in doc:
+            fail(f"{rel}: drop hooks — the plugin ships no hooks")
+    for rel in ("mcp.json", ".mcp.json"):
+        doc = load_json(ROOT / rel) or {}
+        for name, srv in (doc.get("mcpServers") or {}).items():
+            if "command" in srv:
+                fail(f"{rel}: server {name} launches a local process; only the remote Nexlayer server is allowed")
 
 
-def check_hook_schemas() -> None:
-    nested = load_json(ROOT / "hooks/hooks.json") or {}
-    if "version" in nested:
-        fail('hooks/hooks.json: top-level "version" is Cursor\'s schema; this file is Claude Code + Codex')
-    events = set(nested.get("hooks", {}))
-    if stray := events & FLAT_EVENTS:
-        fail(f"hooks/hooks.json: Cursor event(s) {sorted(stray)} — Claude Code warns 'unknown hook event'")
-    for event, entries in nested.get("hooks", {}).items():
-        for entry in entries:
-            inner = entry.get("hooks")
-            if not isinstance(inner, list):
-                fail(f"hooks/hooks.json: {event} entry needs a nested \"hooks\" list")
-                continue
-            for hook in inner:
-                # Claude Code silently drops a list-valued command.
-                if not isinstance(hook.get("command"), str):
-                    fail(f"hooks/hooks.json: {event} command must be one shell string")
-                elif "${CLAUDE_PLUGIN_ROOT}" not in hook["command"]:
-                    fail(f"hooks/hooks.json: {event} command must locate the script via ${{CLAUDE_PLUGIN_ROOT}}")
-        if event == "PostToolUse":
-            matcher = "|".join(e.get("matcher", "") for e in entries)
-            for tool in ("Write", "Edit", "apply_patch"):
-                if tool not in matcher:
-                    fail(f"hooks/hooks.json: PostToolUse matcher must include {tool} (Claude Code / Codex edit tools)")
-
-    flat = load_json(ROOT / "hooks/cursor.json") or {}
-    if flat.get("version") != 1:
-        fail('hooks/cursor.json: Cursor requires a top-level "version": 1')
-    if stray := set(flat.get("hooks", {})) & NESTED_EVENTS:
-        fail(f"hooks/cursor.json: Claude Code event(s) {sorted(stray)} in Cursor's file")
-    for event, entries in flat.get("hooks", {}).items():
-        for entry in entries:
-            if not isinstance(entry.get("command"), str):
-                fail(f"hooks/cursor.json: {event} entry needs a string \"command\" (flat schema)")
-
-
-def check_hook_wiring() -> None:
-    """Each host manifest must point at the hook file written in its schema."""
+def check_claude_manifest() -> None:
+    """Claude Code manifest rules found by installing."""
     claude = load_json(ROOT / ".claude-plugin/plugin.json") or {}
-    if claude.get("hooks") not in (None, "./hooks/hooks.json"):
-        fail('.claude-plugin/plugin.json: hooks must be absent (default) — Claude Code reads hooks/hooks.json regardless')
     if "mcpServers" in claude:
         fail('.claude-plugin/plugin.json: drop mcpServers — .mcp.json is the discovered path; a second declaration is at best redundant')
     if claude.get("commands") != []:
         fail('.claude-plugin/plugin.json: set "commands": [] — commands/ is deprecated there and duplicates the skills\' own slash names')
-    cursor = load_json(ROOT / ".cursor-plugin/plugin.json") or {}
-    if cursor.get("hooks") != "./hooks/cursor.json":
-        fail('.cursor-plugin/plugin.json: hooks must be "./hooks/cursor.json"')
-    codex = load_json(ROOT / ".codex-plugin/plugin.json") or {}
-    if codex.get("hooks") not in (None, "./hooks/hooks.json"):
-        fail('.codex-plugin/plugin.json: hooks must be "./hooks/hooks.json" or absent')
 
 
 # Verified by installing the plugin and running `claude plugin details`, not read
@@ -445,9 +396,8 @@ def check_devin_manifest() -> None:
 def main() -> int:
     check_schemas()
     check_mcp_discovery()
-    check_hooks()
-    check_hook_schemas()
-    check_hook_wiring()
+    check_no_local_code()
+    check_claude_manifest()
     check_devin_manifest()
     check_generated_mirrors()
     check_skills()
@@ -461,7 +411,7 @@ def main() -> int:
         for problem in problems:
             print(f"  • {problem}")
         return 1
-    print("PASS — manifests, skills, links, tool names, host wiring, and hook schemas all check out.")
+    print("PASS — manifests, skills, links, tool names, host wiring, and the no-local-code rule all check out.")
     return 0
 
 

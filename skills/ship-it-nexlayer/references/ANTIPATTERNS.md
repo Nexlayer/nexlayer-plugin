@@ -1,546 +1,248 @@
-# YAML Anti-Patterns for Nexlayer Deployments
+# Mistakes agents make in nexlayer.yaml
 
-> **Purpose:** Prevent deployment failures by avoiding common YAML configuration mistakes
-> **Audience:** AI agents generating `nexlayer.yaml` launchfiles
-> **Validated:** Against the Nexlayer MCP schema and live deployments.
+Each entry: what you see, the wrong form, the right form, and why. Several of these pass `nexlayer_validate_yaml`, so check for them yourself before every deploy. Field rules: reference `LAUNCHFILE-SCHEMA`.
 
----
+## 1. `<%URL%>` without spaces
 
-**Key principle:**
-> ".pod DNS is used for internal communication between pods within your application, while `<% URL %>` is designed to dynamically generate URLs that are accessible from outside the pod network, such as through a browser. If you mistakenly use `.pod` DNS in a browser-facing variable like `REACT_APP_API_URL`, this will not work as expected."
-
----
-
-## Table of Contents
-
-1. [Invalid Application Name](#1-invalid-application-name)
-2. [Browser-Facing URL with .pod DNS](#2-browser-facing-url-with-pod-dns)
-3. [PostgreSQL Volume Mount to /data](#3-postgresql-volume-mount-to-data)
-4. [Missing Image Tag](#4-missing-image-tag)
-5. [Missing servicePorts](#5-missing-serviceports)
-6. [No Pod with path Field](#6-no-pod-with-path-field)
-7. [localhost in Container URLs](#7-localhost-in-container-urls)
-8. [Invalid Volume Size Format](#8-invalid-volume-size-format)
-9. [REACT_APP_* with .pod DNS](#9-react_app_-with-pod-dns)
-10. [Secrets in vars Instead of secrets](#10-secrets-in-vars-instead-of-secrets)
-11. [Same mountPath for Multiple Volumes](#11-same-mountpath-for-multiple-volumes)
-12. [Invalid Pod Name](#12-invalid-pod-name)
-13. [Missing Required Fields](#13-missing-required-fields)
-14. [Path Without Leading Slash](#14-path-without-leading-slash)
-
----
-
-## 1. Invalid Application Name
-
-**Symptom:** Deployment fails with "Invalid application name" validation error
-
-**Why it fails:** Application names must match pattern `^[a-z][a-z0-9.-]{2,63}$`
-- Must start with lowercase letter
-- Only lowercase alphanumeric, hyphens, and dots allowed
-- Minimum 3 characters, maximum 64 characters
-
-**Impact:** Deployment rejected before any resources are created
-
-**❌ Wrong:**
+**Symptom:** OAuth fails with a redirect mismatch, or links and CORS origins contain the literal text `<%URL%>`.
+```yaml wrong
+        AUTH_CALLBACK_URL: <%URL%>/auth/callback
+```
 ```yaml
+        AUTH_CALLBACK_URL: <% URL %>/auth/callback
+```
+
+**Why:** only `<% URL %>` and `<% DOMAIN %>`, with a space on each side, are replaced.
+
+## 2. `command` or `entrypoint` as a list
+
+**Symptom:** `Deployment Failed (HTTP 500)` right after `nexlayer_deploy`, although the validator said `Status: VALID`.
+```yaml wrong
+      command: ["npm", "run", "start"]
+```
+```yaml
+      command: "npm run start"
+```
+
+**Why:** both fields are one string. For a shell line: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"'` (double quotes inside, single outside).
+
+## 3. `env:`, `depends_on:` and other fields that don't exist
+
+**Symptom:** the app starts without its settings. No error anywhere.
+```yaml wrong
+    - name: api
+      image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+      path: /api
+      servicePorts: [8080]
+      env:
+        LOG_LEVEL: info
+      depends_on: [db]
+```
+```yaml
+    - name: api
+      image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+      path: /api
+      servicePorts: [8080]
+      vars:
+        LOG_LEVEL: info
+```
+
+**Why:** unknown fields (`env`, `ports`, `environment`, `depends_on`, `healthcheck`) are silently ignored. Only the fields in `LAUNCHFILE-SCHEMA` exist. Services start together; the app must retry its database connection rather than rely on start order.
+
+## 4. A database without `version: 2.0`, `statefulset` and a volume
+
+**Symptom:** the app works, then after a restart or an update its data is gone.
+```yaml wrong
 application:
-  name: My App           # Spaces and uppercase
-  name: MyApp            # Uppercase letters
-  name: 123-app          # Starts with number
-  name: app_name         # Underscores not allowed
-  name: ab               # Too short (min 3 chars)
-```
-
-**✅ Correct:**
-```yaml
-application:
-  name: my-app           # Lowercase with hyphens
-  name: myapp            # All lowercase
-  name: my.app.v2        # Dots allowed
-  name: app-123          # Numbers allowed (not first)
-```
-
----
-
-## 2. Browser-Facing URL with .pod DNS
-
-**Symptom:** Frontend app can't reach backend API; browser console shows `ERR_NAME_NOT_RESOLVED`
-
-**Why it fails:** `.pod` DNS is internal to Nexlayer's cluster. Browsers run on user machines OUTSIDE the cluster and cannot resolve `.pod` hostnames.
-
-**Impact:** All API calls from browser JavaScript fail silently or with network errors
-
-**❌ Wrong:**
-```yaml
-# Frontend pod - browser-facing
-- name: frontend
-  image: my-react-app:latest
-  path: /
-  servicePorts: [3000]
-  vars:
-    # Browser will try to call http://api.pod:8000 and FAIL
-    API_URL: http://api.pod:8000
-    BACKEND_URL: http://backend.pod:3001
-```
-
-**✅ Correct:**
-```yaml
-# Frontend pod - browser-facing
-- name: frontend
-  image: my-react-app:latest
-  path: /
-  servicePorts: [3000]
-  vars:
-    # Browser calls real URL, Nexlayer routes to API pod
-    API_URL: <% URL %>/api
-    BACKEND_URL: <% URL %>/backend
-```
-
-**When to use .pod DNS:**
-- Server-to-server communication (Express → PostgreSQL)
-- Backend services calling other backends
-- Nginx proxy_pass directives
-- SSR data fetching (Next.js getServerSideProps)
-
-**When to use <% URL %>:**
-- Browser JavaScript fetch() calls
-- OAuth redirect URLs
-- WebSocket connections from browser
-- Any URL the user's browser needs to reach
-
-**When to use <% DOMAIN %>:**
-- Same resolution as `<% URL %>` but without the `https://` scheme — just the domain/host (e.g. `app.example.com`)
-- Cookie domains (`COOKIE_DOMAIN`), host allowlists, or any setting that expects a bare hostname rather than a full URL
-
----
-
-## 3. PostgreSQL Volume Mount to /data
-
-**Symptom:** PostgreSQL container fails to start or loses data on restart
-
-**Why it fails:** The platform creates a `lost+found` directory in mounted volumes. PostgreSQL's initdb fails if the data directory is not empty. Mounting to `/var/lib/postgresql/data` without moving PGDATA into a `pgdata` subdirectory triggers this issue, because the data directory then sits at the mount root alongside `lost+found`.
-
-**Impact:** Database container crashes in init loop; data corruption possible
-
-**❌ Wrong:**
-```yaml
-- name: postgres
-  image: postgres:16
-  servicePorts: [5432]
-  vars:
-    POSTGRES_DB: mydb
-    PGDATA: /var/lib/postgresql/data       # WRONG: data dir at mount root, lost+found breaks initdb
-  volumes:
-    - name: pg-data
-      size: 10Gi
-      mountPath: /var/lib/postgresql/data
-```
-
-**✅ Correct:**
-```yaml
-- name: postgres
-  image: postgres:16
-  servicePorts: [5432]
-  vars:
-    POSTGRES_DB: mydb
-    PGDATA: /var/lib/postgresql/data/pgdata  # Data dir lives in pgdata subdirectory
-  volumes:
-    - name: pg-data
-      size: 10Gi
-      mountPath: /var/lib/postgresql/data    # Volume mounts here; lost+found stays at root
-```
-
----
-
-## 4. Missing Image Tag
-
-**Symptom:** Validation fails with image pattern error; or unpredictable deployments with different versions
-
-**Why it fails:** Image must match pattern requiring explicit tag: `image:tag`
-
-**Impact:** Deployment fails validation; or "latest" tag causes version drift
-
-**❌ Wrong:**
-```yaml
-pods:
-  - name: api
-    image: nginx              # No tag
-    image: myorg/myapp        # No tag
-    image: ghcr.io/org/app    # No tag
-```
-
-**✅ Correct:**
-```yaml
-pods:
-  - name: api
-    image: nginx:1.25                         # Explicit version
-    image: nginx:latest                       # Explicit "latest"
-    image: myorg/myapp:v1.2.3                 # Semantic version
-    image: ghcr.io/org/app:abc123f            # Git SHA tag
-    image: ghcr.io/org/app:2025-01-27         # Date tag
-```
-
----
-
-## 5. Missing servicePorts
-
-**Symptom:** Validation error: "servicePorts is required"
-
-**Why it fails:** Every pod MUST expose at least one port. This is required for health checks and routing.
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
-```yaml
-pods:
-  - name: worker
-    image: my-worker:latest
-    # Missing servicePorts - even background workers need a health port
-```
-
-**✅ Correct:**
-```yaml
-pods:
-  - name: worker
-    image: my-worker:latest
-    servicePorts: [8080]      # Health check / metrics port
-```
-
-**Note:** Even utility containers, migration pods, and background workers need at least one port for Nexlayer to perform health checks.
-
----
-
-## 6. No Pod with path Field
-
-**Symptom:** Validation error: "At least one pod must include the 'path' field"
-
-**Why it fails:** Nexlayer needs at least one pod to route external HTTP traffic to. Without a `path`, the deployment has no entry point.
-
-**Exception:** A manifest where every pod is a run-to-completion workload (`resourceType: job` or `cronjob`) exposes no service and needs no `path` — this rule does not apply.
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
-```yaml
-pods:
-  - name: api
-    image: my-api:latest
-    servicePorts: [8000]
-    # No path - nothing is publicly accessible
-  - name: db
-    image: postgres:16
-    servicePorts: [5432]
-```
-
-**✅ Correct:**
-```yaml
-pods:
-  - name: api
-    image: my-api:latest
-    path: /                   # Public entry point
-    servicePorts: [8000]
-  - name: db
-    image: postgres:16
-    servicePorts: [5432]
-    # Database doesn't need path - internal only
-```
-
----
-
-## 7. localhost in Container URLs
-
-**Symptom:** Service can't connect to database/cache/other services; connection refused errors
-
-**Why it fails:** Each pod runs in its own container. `localhost` refers to THAT container only, not other pods.
-
-**Impact:** Database connections fail; inter-service communication broken
-
-**❌ Wrong:**
-```yaml
-pods:
-  - name: api
-    image: my-api:latest
-    servicePorts: [8000]
-    vars:
-      DATABASE_URL: postgresql://user:pass@localhost:5432/db    # WRONG
-      REDIS_URL: redis://localhost:6379                         # WRONG
-      CACHE_HOST: 127.0.0.1                                     # WRONG
-```
-
-**✅ Correct:**
-```yaml
-pods:
-  - name: api
-    image: my-api:latest
-    servicePorts: [8000]
-    vars:
-      DATABASE_URL: postgresql://user:pass@postgres.pod:5432/db  # .pod DNS
-      REDIS_URL: redis://redis.pod:6379                          # .pod DNS
-      CACHE_HOST: redis.pod                                      # .pod DNS
-```
-
----
-
-## 8. Invalid Volume Size Format
-
-**Symptom:** Validation error on volume size
-
-**Why it fails:** Size must match pattern `^[0-9]+(Mi|Gi)$` - number followed by Mi (mebibytes) or Gi (gibibytes)
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
-```yaml
-volumes:
-  - name: data
-    size: 10GB           # Wrong unit (GB vs Gi)
-    size: 10 Gi          # Space not allowed
-    size: 10g            # Lowercase not allowed
-    size: 10             # Missing unit
-    size: "10Gi"         # Quoted (may work, but not recommended)
-```
-
-**✅ Correct:**
-```yaml
-volumes:
-  - name: data
-    size: 10Gi           # Gibibytes
-    size: 512Mi          # Mebibytes
-    size: 1Gi            # 1 gibibyte
-```
-
----
-
-## 9. REACT_APP_* with .pod DNS
-
-**Symptom:** React app builds successfully but API calls fail at runtime in browser
-
-**Why it fails:** `REACT_APP_*` environment variables are baked into the JavaScript bundle at BUILD time. When the browser runs this code and tries to call `http://api.pod:8000`, it fails because browsers can't resolve `.pod` DNS.
-
-**Impact:** Frontend appears to work but all API interactions fail
-
-**❌ Wrong:**
-```yaml
-- name: frontend
-  image: my-react-app:latest
-  path: /
-  servicePorts: [3000]
-  vars:
-    REACT_APP_API_URL: http://api.pod:8000           # Browser can't resolve
-    REACT_APP_BACKEND: http://backend.pod:3001       # Browser can't resolve
-```
-
-**✅ Correct (Option A: Use <% URL %>):**
-```yaml
-- name: frontend
-  image: my-react-app:latest
-  path: /
-  servicePorts: [3000]
-  vars:
-    REACT_APP_API_URL: <% URL %>/api                 # Browser-resolvable
-```
-
-**✅ Correct (Option B: Server-side proxy):**
-```yaml
-# If your frontend container has nginx/express that proxies to backend,
-# use .pod DNS in the PROXY config (server-side), not React vars
-- name: frontend
-  image: my-react-app-with-proxy:latest
-  path: /
-  servicePorts: [80]
-  vars:
-    # These are used by the PROXY SERVER, not browser
-    PROXY_API_TARGET: http://api.pod:8000
-    # React app calls relative URLs: fetch('/api/...')
-```
-
----
-
-## 10. Secrets in vars Instead of secrets
-
-**Symptom:** Sensitive data exposed in container inspection, logs, or environment dumps
-
-**Why it fails:** `vars` are standard environment variables - visible in `env` output, potentially logged, exposed in crash dumps. `secrets` are mounted as files with restricted permissions.
-
-**Impact:** Security vulnerability; credential exposure
-
-**❌ Wrong:**
-```yaml
-vars:
-  DATABASE_PASSWORD: super-secret-password     # Exposed in env
-  API_KEY: sk-1234567890abcdef                 # Exposed in env
-  JWT_SECRET: my-jwt-signing-key               # Exposed in env
-```
-
-**✅ Correct:**
-```yaml
-vars:
-  DATABASE_URL: postgresql://user:${DB_PASS}@db.pod:5432/mydb  # Reference only
-
-secrets:
-  - name: db-password
-    data: super-secret-password
-    fileName: db.password
-    mountPath: /var/secrets
-  - name: api-key
-    data: sk-1234567890abcdef
-    fileName: api.key
-    mountPath: /var/secrets
-```
-
-**When to use vars:** Non-sensitive configuration (NODE_ENV, LOG_LEVEL, feature flags)
-**When to use secrets:** Passwords, API keys, tokens, certificates, private keys
-
----
-
-## 11. Same mountPath for Multiple Volumes
-
-**Symptom:** Validation error or one volume overwrites another
-
-**Why it fails:** Two volumes cannot mount to the same path - they would conflict
-
-**Impact:** Deployment fails or data loss
-
-**❌ Wrong:**
-```yaml
-volumes:
-  - name: app-data
-    size: 10Gi
-    mountPath: /data
-  - name: cache-data
-    size: 5Gi
-    mountPath: /data           # CONFLICT: same path as above
-```
-
-**✅ Correct:**
-```yaml
-volumes:
-  - name: app-data
-    size: 10Gi
-    mountPath: /data/app
-  - name: cache-data
-    size: 5Gi
-    mountPath: /data/cache     # Different paths
-```
-
----
-
-## 12. Invalid Pod Name
-
-**Symptom:** Validation error on pod name
-
-**Why it fails:** Pod names must match `^[a-z][a-z0-9-]{1,63}$`
-- Must start with lowercase letter
-- Only lowercase alphanumeric and hyphens
-- Used in `.pod` DNS, so must be valid DNS label
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
-```yaml
-pods:
-  - name: MyApi              # Uppercase
-  - name: my_api             # Underscore
-  - name: 1api               # Starts with number
-  - name: my.api             # Dots not allowed in pod names
-  - name: a                  # Too short (min 2 chars)
-```
-
-**✅ Correct:**
-```yaml
-pods:
-  - name: my-api             # Lowercase with hyphens
-  - name: api                # Simple
-  - name: frontend-v2        # Descriptive
-  - name: auth-service       # Service-oriented naming
-```
-
----
-
-## 13. Missing Required Fields
-
-**Symptom:** Validation error listing missing fields
-
-**Why it fails:** Schema requires specific fields at each level
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
-```yaml
-application:
-  pods:                      # Missing: name
-    - image: nginx:latest    # Missing: name, servicePorts
-```
-
-**✅ Correct:**
-```yaml
-application:
-  name: my-app               # Required
+  name: shop
   pods:
-    - name: web              # Required
-      image: nginx:latest    # Required
-      servicePorts: [80]     # Required
-      path: /                # At least one pod needs this
+    - name: cache
+      image: redis:7.4-alpine
+      resourceType: statefulset   # silently ignored: no version 2.0
+      servicePorts: [6379]        # and no volume
 ```
-
-**Required fields:**
-- `application.name` - Application identifier
-- `application.pods` - Array of pods (min 1)
-- `pod.name` - Pod identifier
-- `pod.image` - Container image with tag
-- `pod.servicePorts` - Array of ports (min 1)
-- At least one pod must have `path` (unless every pod is a `job`/`cronjob`, which need no path)
-
----
-
-## 14. Path Without Leading Slash
-
-**Symptom:** Validation error on path field
-
-**Why it fails:** Path must match pattern `^/.*` - must start with forward slash
-
-**Impact:** Deployment rejected
-
-**❌ Wrong:**
 ```yaml
-pods:
-  - name: api
-    path: api                # Missing leading slash
-    path: v1/users           # Missing leading slash
+    - name: cache
+      image: redis:7.4-alpine
+      resourceType: statefulset
+      replicas: 1
+      servicePorts: [6379]
+      volumes:
+        - name: data
+          size: 1Gi
+          mountPath: /data
 ```
 
-**✅ Correct:**
+…with `version: 2.0` under `application`.
+
+**Why:** without a volume, data lives only as long as the running copy. Without `version: 2.0`, `resourceType` is dropped and the database runs as a stateless service.
+
+## 5. Postgres at the wrong directory, or without `PGDATA`
+
+**Symptom:** Postgres won't start and logs that its data directory isn't empty, or data disappears.
+```yaml wrong
+      volumes:
+        - name: pgdata
+          size: 5Gi
+          mountPath: /var/lib/postgresql   # or /data
+```
 ```yaml
-pods:
-  - name: api
-    path: /api               # Correct
-    path: /v1/users          # Correct
-    path: /                  # Root path
+      vars:
+        PGDATA: /var/lib/postgresql/data/pgdata
+      volumes:
+        - name: pgdata
+          size: 5Gi
+          mountPath: /var/lib/postgresql/data
 ```
 
----
+**Why:** a new volume's top directory isn't empty, and Postgres refuses to set up in a directory that isn't empty, so its data goes one level down in `pgdata`. The pod also needs `resourceType: statefulset` and `replicas: 1` (see 4).
 
-## Quick Reference: Valid Patterns
+## 6. The first port isn't the app's port, or the app listens on localhost
 
-| Field | Pattern | Example |
-|-------|---------|---------|
-| `application.name` | `^[a-z][a-z0-9.-]{2,63}$` | `my-app`, `api.v2` |
-| `pod.name` | `^[a-z][a-z0-9-]{1,63}$` | `frontend`, `auth-service` |
-| `image` | Must include tag | `nginx:1.25`, `app:latest` |
-| `path` | `^/.*` | `/`, `/api`, `/v1` |
-| `volume.size` | `^[0-9]+(Mi\|Gi)$` | `10Gi`, `512Mi` |
-| `volume.name` | `^[a-z][a-z0-9-]{1,63}$` | `data`, `pg-storage` |
+**Symptom:** the URL keeps answering 503 or never responds, long after the minute it normally takes to start. Status may stay `pending`.
+```yaml wrong
+      servicePorts: [9090, 3000]   # app serves on 3000; 9090 is metrics
+```
+```yaml
+      servicePorts: [3000, 9090]
+```
 
----
+**Why:** public traffic and the "is it up" check use the **first** port. The app must also listen on `0.0.0.0`: a server started with `listen(3000, "127.0.0.1")` or `--host localhost` can't be reached. Fix the code or start command, then rebuild.
 
-## DNS Quick Reference
+## 7. `.pod` addresses or secrets in browser variables
 
-| Context | Use | Example |
-|---------|-----|---------|
-| Server → Server | `.pod` DNS | `postgres.pod:5432` |
-| Browser → Server | `<% URL %>` | `<% URL %>/api` |
-| OAuth callbacks | `<% URL %>` | `<% URL %>/auth/callback` |
-| WebSocket from browser | `<% URL %>` | `<% URL %>/ws` |
-| Nginx proxy_pass | `.pod` DNS | `http://api.pod:8000` |
-| React/Vue env vars | `<% URL %>` | `REACT_APP_API=<% URL %>/api` |
-| Bare hostname (no scheme) | `<% DOMAIN %>` | `COOKIE_DOMAIN=<% DOMAIN %>` |
+**Symptom:** the browser console shows `api.pod` failing to resolve, or calls to `localhost`; or a secret key shows up in the page's JavaScript.
+```yaml wrong
+        NEXT_PUBLIC_API_URL: http://api.pod:8080
+        VITE_STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+```
+
+Right: no variable at all. Every service shares one URL, so browser code calls the API with a relative path: `fetch("/api/items")`.
+
+**Why:** `NEXT_PUBLIC_*`, `VITE_*` and `REACT_APP_*` are baked into the bundle when the image is built. Runtime `vars` never reach it, the browser can't resolve `.pod`, and anything in those variables is public.
+
+## 8. `localhost` in vars
+
+**Symptom:** the validator rejects it; if it gets past, the app logs `ECONNREFUSED 127.0.0.1:5432`.
+```yaml wrong
+        DATABASE_URL: postgresql://app:${DB_PASSWORD}@localhost:5432/app
+```
+```yaml
+        DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+```
+
+**Why:** each service runs on its own. `localhost` is the service itself. Other services are at `<name>.pod:<port>`.
+
+## 9. Literal secrets in the file
+
+**Symptom:** nothing breaks. The secret is now in the repo's history.
+```yaml wrong
+        JWT_SECRET: change-me-123
+        STRIPE_SECRET_KEY: sk_live_51Hx...
+```
+```yaml
+        JWT_SECRET: ${JWT_SECRET}
+        STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+```
+
+**Why:** the committed file only names secrets. Fill in values at deploy: the CLI uses `nexlayer vault set NAME`; with the MCP only, put values into the `yamlContent` you send and never write that copy to disk. Generate internal passwords once and keep them in the gitignored `.env`: a database keeps the password it started with. Never ask the user to paste a key into the chat.
+
+## 10. `:latest`
+
+**Symptom:** `nexlayer_remote_build` refuses the tag. The validator accepts it, so a public `:latest` image slips through, and nobody can tell which version is running.
+```yaml wrong
+      image: registry.nexlayer.io/user_01example/shop-web:latest
+      image: postgres:latest
+```
+
+Right: `registry.nexlayer.io/user_01example/shop-web:3f2a91c` (the git SHA) and `postgres:16.4`.
+
+**Why:** an immutable tag makes every deploy name exactly what runs, and lets the last working file restore the app.
+
+## 11. Reusing another app's name
+
+**Symptom:** one of the user's other apps stops working, or shows this app instead.
+```yaml wrong
+application:
+  name: demo        # already the name of a different app the user has
+```
+
+Right: call `nexlayer_list_projects` first. Reuse a name only to update that same app; otherwise pick a free one (the repo or folder name).
+
+**Why:** deploying under an existing name replaces what that app runs.
+
+## 12. `${pod:port}` and other invented references
+
+**Symptom:** the app receives the text as written, or the deploy is refused with `Cannot reference variable ${...} ... unknown`.
+```yaml wrong
+        DATABASE_URL: postgresql://app:${DB_PASSWORD}@${db:5432}/app
+```
+```yaml
+        DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+```
+
+**Why:** the only forms are `<name>.pod:<port>`, `<% URL %>`, `<% DOMAIN %>` and `${NAME}`, where `NAME` is a variable some pod in the file defines.
+
+## 13. `command` on an image whose entrypoint is the program
+
+**Symptom:** the service exits at start with an "unknown command" error; status quotes it.
+```yaml wrong
+    - name: ollama
+      image: ollama/ollama:0.9.0
+      command: ollama serve     # runs "ollama ollama serve"
+```
+```yaml
+    - name: ollama
+      image: ollama/ollama:0.9.0
+      servicePorts: [11434]
+```
+
+**Why:** `command` is passed as arguments to the image's entrypoint. The `ollama/ollama` image already starts the server. Set `command` only when the image needs different arguments; use `entrypoint` to run a different program.
+
+## 14. Fake ports to run one-off or scheduled work
+
+**Symptom:** a migration pod that "never becomes ready", or a worker kept alive with `sleep infinity` and a port nothing listens on.
+```yaml wrong
+    - name: migrate
+      image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+      servicePorts: [9999]
+      command: "npm run migrate && sleep infinity"
+```
+```yaml
+    - name: migrate
+      image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+      resourceType: job
+      command: "npm run migrate"
+```
+
+…with `version: 2.0`. Scheduled work: `resourceType: cronjob` plus `schedule: "0 3 * * *"`.
+
+**Why:** `job` runs once to completion and `cronjob` on a schedule. Neither needs `servicePorts` or `path`. A worker that runs all the time stays a normal pod without a `path`: list any port in `servicePorts`; nothing needs to listen on it.
+
+## 15. `vars` as a list
+
+**Symptom:** the variables never reach the app, or the validator rejects the file.
+```yaml wrong
+      vars:
+        - name: NODE_ENV
+          value: production
+```
+```yaml
+      vars:
+        NODE_ENV: production
+```
+
+**Why:** `vars` is a map, `KEY: value`. The list form is another platform's format.
+
+## 16. A datastore with a `path`
+
+**Symptom:** a route on the public URL leads to the database instead of the app.
+```yaml wrong
+    - name: db
+      image: postgres:16.4
+      path: /db
+```
+
+Right: no `path` and no `subdomain` on databases, caches and queues. Other services reach them at `<name>.pod:<port>`.
+
+**Why:** `path` makes a service public. Datastores stay private.

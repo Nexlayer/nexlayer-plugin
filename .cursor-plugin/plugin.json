@@ -1,7 +1,7 @@
 {
   "name": "nexlayer",
   "displayName": "Nexlayer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Deploy any containerized application to Nexlayer and get a live URL — without leaving your editor.",
   "author": {
     "name": "Nexlayer",
@@ -24,6 +24,5 @@
   "commands": "./commands/",
   "agents": "./agents/",
   "rules": "./rules/",
-  "mcpServers": "./mcp.json",
-  "hooks": "./hooks/cursor.json"
+  "mcpServers": "./mcp.json"
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 (2026-12-09)
+
+Ready for directory submission: the skills are rewritten, and the plugin no longer runs any code on your machine.
+
+- **Skills v4.** `ship-it-nexlayer` and `debug-nexlayer` are rewritten against what the Nexlayer API and deployer actually do: six steps from repo to a live URL you've opened yourself, the checks the validator misses, one secrets model (`${NAME}`), safe updates, and real error messages mapped to fixes. All references, the schema and the examples are rewritten; 18 examples become 6, and a new `EXAMPLES` reference holds them. Fixes broken advice from earlier versions: `latest` tags in examples, browser variables built from `<% URL %>`, shell lines quoted so they crash, `.pod` names from the debug tools, CNAME instead of nameservers, docker login.
+- **No hooks.** The advisory `nexlayer.yaml` hook is gone, so the plugin ships no local code. Its checks are in the skill. `validate.py` now fails if a hook, a local script, or a locally launched MCP server is added.
+- **Wrappers match v4.** `/ship-it-nexlayer`, the `nexlayer-deploy` subagent and the Cursor rule follow the six steps and the v4 rules.
+- **Listing metadata.** The Claude manifest has an `icon`; the README says what data the plugin sends.
+- **Patches 0001–0008 removed:** v4 includes their fixes.
+
 ## 1.1.0 (2026-12-03)
 
 Synced to the Nexlayer MCP server `main` @ `bfa5792` (2026-12-01) and tightened around what agents got wrong in real deploys.

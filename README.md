@@ -15,10 +15,12 @@ One plugin, every agent. It follows the [Agent Plugins 1.0](https://agent-plugin
 | Component | What it does |
 |-----------|--------------|
 | `nexlayer` MCP server | Every Nexlayer tool: build images on Nexlayer (no local Docker), validate and deploy YAML, read status/logs/events, exec into pods, edit files, query databases, restart and scale, manage domains, keys, and billing |
-| `ship-it-nexlayer` skill | The deployment contract — decision tree, hard constraints, `.pod` vs `<% URL %>` rules, steps 0-10, plus 9 deep references, 18 worked YAML examples, and the machine-readable schema |
-| `debug-nexlayer` skill | Live-deployment debugging — proxy session rules, symptom decision tree, and the order to call the debug tools in |
+| `ship-it-nexlayer` skill | How to deploy without failing: six steps from repo to a live URL you've opened yourself, the rules the validator doesn't catch, secrets, safe updates, and a fix for every common error, plus 10 references, 6 complete examples, and the machine-readable schema |
+| `debug-nexlayer` skill | Fixing a live app: read its state first, match the cause, then use the debug tools, asking before anything destructive |
 
-Clients that support them also pick up two commands (`/ship-it-nexlayer`, `/debug-nexlayer`), a `nexlayer-deploy` subagent, a rule that guards edits to `nexlayer.yaml`, and a file-edit hook that checks `nexlayer.yaml` for the mistakes the server-side validator lets through.
+Clients that support them also pick up two commands (`/ship-it-nexlayer`, `/debug-nexlayer`), a `nexlayer-deploy` subagent, and a rule that guards edits to `nexlayer.yaml`.
+
+The plugin runs no code on your machine. Everything in it is instructions for your agent, plus the address of Nexlayer's hosted server.
 
 ## Install
 
@@ -69,17 +71,29 @@ You get the tools, not the skills. See [docs/PLATFORMS.md](docs/PLATFORMS.md) fo
 2. Ask your agent to run `nexlayer_check_credits` — it walks you through sign-in if needed.
 3. Say *"deploy this"* in any repo.
 
+## Data and privacy
+
+The plugin itself sends nothing anywhere. It has no hooks, scripts or local servers. When your agent uses a Nexlayer tool, the request goes to Nexlayer's hosted server at `https://mcp.nexlayer.ai/api/mcp` over HTTPS, and only for the tool it called:
+
+- **Sign-in:** your client signs you in to Nexlayer in the browser (OAuth). The plugin never sees or stores a credential.
+- **Builds:** the repository URL, branch and tag your agent asks Nexlayer to build. Nexlayer reads the code from GitHub.
+- **Deploys:** the `nexlayer.yaml` your agent sends, including the setting values in it.
+- **Status, logs and debugging:** the app and environment names, and the commands, files or queries your agent runs against your own app.
+- **Account tools:** plan, credit, domain and API-key requests, when your agent calls them.
+
+Nothing else on your machine is read or sent. Privacy policy: [nexlayer.com/legal/privacy](https://nexlayer.com/legal/privacy).
+
 ## Where the skills come from
 
 `skills/` is a **verbatim copy** of `skills/` in [`Nexlayer/claudecode-mcp-go`](https://github.com/Nexlayer/claudecode-mcp-go) — the same content the MCP server serves through `nexlayer_get_skills` and `nexlayer_get_skill_content`. That repo is the source of truth.
 
-Do not hand-edit anything under `skills/` here. Edit it upstream, then resync. The one sanctioned exception is `patches/`, which holds small documented fixes for things that are wrong in the shipped docs and pending upstream — `sync-from-mcp.sh` reapplies them after every sync and fails loudly if one goes stale. See [patches/README.md](patches/README.md).
+Do not hand-edit anything under `skills/` here. Edit it upstream, then resync. The one sanctioned exception is `patches/`, for small documented fixes pending upstream; there are none right now. See [patches/README.md](patches/README.md).
 
 ```bash
 scripts/sync-from-mcp.sh            # pull skills + tool list from the MCP repo
 scripts/sync-from-mcp.sh --check    # report drift without changing anything
 scripts/gen-host-components.py      # regenerate host-namespace mirrors
-python3 scripts/validate.py         # schemas, frontmatter, links, tool names, host wiring, hook schemas
+python3 scripts/validate.py         # schemas, frontmatter, links, tool names, host wiring, no local code
 claude plugin validate . --strict   # Anthropic's own gate, run by their review pipeline
 ```
 
@@ -99,9 +113,8 @@ commands/ agents/ rules/      Client extensions — thin wrappers over the skill
 .claude-plugin/               Claude Code manifest and marketplace entry
 .codex-plugin/plugin.json     Codex manifest, MCP pointer, and listing metadata
 .agents/plugins/              Codex marketplace entry
-hooks/                        nexlayer.yaml checker; hooks.json (Claude Code + Codex), cursor.json (Cursor)
 com.github.copilot/           Copilot namespace (generated mirror of agents/)
-patches/                      Documented deviations from canon, reapplied on every sync
+patches/                      Documented deviations from canon (none right now), reapplied on every sync
 scripts/                      sync-from-mcp.sh, validate.py, generated tool list
 docs/PLATFORMS.md             Per-client support matrix, naming, release runbook
 docs/VALIDATION.md            Results of testing the bundle against the live MCP

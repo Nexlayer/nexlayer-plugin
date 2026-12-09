@@ -1,582 +1,204 @@
-# Pod Templates
+# Pod templates
 
-Ready-to-use pod configurations for common services.
+Ready-to-paste entries for the `pods:` list of `nexlayer.yaml`. Each one is a single `- name:` item.
 
-## Databases
+- **Every template assumes `version: 2.0`** under `application`. Without it, `resourceType`, `replicas` and `schedule` are silently dropped.
+- Rename the pod if you like, then use the new name in every `<name>.pod` address.
+- `${NAME}` values are secrets. Keep them as written in the committed file and fill them in when you deploy (main skill, **Secrets**). Use the same `${NAME}` in the datastore and in every pod that connects to it.
+- Datastores: `resourceType: statefulset`, a volume, one copy (leave out `replicas`), no `path`. They are never public.
+- Public images are pinned. Never change a tag to `latest`.
 
-### PostgreSQL
+For whole files, see reference `EXAMPLES`.
+
+## Datastores
+
+### Postgres 16
 
 ```yaml
-- name: postgres
-  image: postgres:16
+- name: db
+  image: postgres:16.4
+  resourceType: statefulset
   servicePorts: [5432]
   vars:
-    POSTGRES_USER: appuser
-    POSTGRES_PASSWORD: changeme
-    POSTGRES_DB: appdb
-    PGDATA: /var/lib/postgresql/data/pgdata
+    POSTGRES_USER: app
+    POSTGRES_DB: app
+    POSTGRES_PASSWORD: ${DB_PASSWORD}
+    PGDATA: /var/lib/postgresql/data/pgdata   # a subfolder of the volume
   volumes:
-    - name: postgres-data
-      size: 10Gi
-      mountPath: /var/lib/postgresql/data  # data dir goes in the pgdata subdirectory via PGDATA
+    - name: pgdata
+      size: 5Gi
+      mountPath: /var/lib/postgresql/data
 ```
 
-**Connect from other pods:**
-```yaml
-vars:
-  DATABASE_URL: postgresql://appuser:changeme@postgres.pod:5432/appdb
-```
+Connect from another pod with: `DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app`
 
-### MySQL
+Server flags go in `command`, because the image's entrypoint runs them: `command: "postgres -c max_connections=200"`.
+
+### MySQL 8.4
 
 ```yaml
 - name: mysql
-  image: mysql:8
+  image: mysql:8.4.3
+  resourceType: statefulset
   servicePorts: [3306]
+  command: "mysqld --datadir=/var/lib/mysql/data"   # a subfolder: MySQL won't set up in a folder that isn't empty
   vars:
-    MYSQL_ROOT_PASSWORD: rootpassword
-    MYSQL_DATABASE: appdb
-    MYSQL_USER: appuser
-    MYSQL_PASSWORD: changeme
+    MYSQL_DATABASE: app
+    MYSQL_USER: app
+    MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
   volumes:
     - name: mysql-data
-      size: 10Gi
+      size: 5Gi
       mountPath: /var/lib/mysql
 ```
 
-**Connect:**
-```yaml
-vars:
-  DATABASE_URL: mysql://appuser:changeme@mysql.pod:3306/appdb
-```
+Connect from another pod with: `DATABASE_URL: mysql://app:${MYSQL_PASSWORD}@mysql.pod:3306/app`
 
-### MongoDB
+### MongoDB 7
 
 ```yaml
-- name: mongodb
-  image: mongo:7
+- name: mongo
+  image: mongo:7.0.14
+  resourceType: statefulset
   servicePorts: [27017]
   vars:
-    MONGO_INITDB_ROOT_USERNAME: admin
-    MONGO_INITDB_ROOT_PASSWORD: changeme
+    MONGO_INITDB_ROOT_USERNAME: app
+    MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
   volumes:
     - name: mongo-data
-      size: 10Gi
+      size: 5Gi
       mountPath: /data/db
 ```
 
-**Connect:**
-```yaml
-vars:
-  MONGODB_URI: mongodb://admin:changeme@mongodb.pod:27017
-```
+Connect from another pod with: `MONGODB_URI: mongodb://app:${MONGO_PASSWORD}@mongo.pod:27017/app?authSource=admin`
 
-### Redis
+The user is created in the `admin` database, so keep `authSource=admin`.
+
+### Redis 7.4
 
 ```yaml
 - name: redis
-  image: redis:7-alpine
+  image: redis:7.4-alpine
+  resourceType: statefulset
   servicePorts: [6379]
-  command: redis-server --appendonly yes
+  command: "redis-server --appendonly yes"   # write data to the volume so it survives a restart
   volumes:
     - name: redis-data
       size: 1Gi
       mountPath: /data
 ```
 
-**Connect:**
-```yaml
-vars:
-  REDIS_URL: redis://redis.pod:6379
-```
+Connect from another pod with: `REDIS_URL: redis://redis.pod:6379`
 
-### Redis with Password
+`command` works here because the image's entrypoint runs it.
 
-```yaml
-- name: redis
-  image: redis:7-alpine
-  servicePorts: [6379]
-  command: redis-server --appendonly yes --requirepass mypassword
-  volumes:
-    - name: redis-data
-      size: 1Gi
-      mountPath: /data
-```
-
-**Connect:**
-```yaml
-vars:
-  REDIS_URL: redis://:mypassword@redis.pod:6379
-```
-
-## Vector Databases
-
-### Qdrant
+### Qdrant (vector database)
 
 ```yaml
 - name: qdrant
-  image: qdrant/qdrant:latest
-  servicePorts: [6333, 6334]
+  image: qdrant/qdrant:v1.13.4
+  resourceType: statefulset
+  servicePorts: [6333, 6334]   # 6333 HTTP, 6334 gRPC
   volumes:
     - name: qdrant-data
       size: 5Gi
       mountPath: /qdrant/storage
 ```
 
-**Connect:**
-```yaml
-vars:
-  QDRANT_URL: http://qdrant.pod:6333
-  QDRANT_GRPC_URL: http://qdrant.pod:6334
-```
+Connect from another pod with: `QDRANT_URL: http://qdrant.pod:6333` (gRPC clients: `qdrant.pod:6334`)
 
-### Weaviate
-
-```yaml
-- name: weaviate
-  image: semitechnologies/weaviate:latest
-  servicePorts: [8080]
-  vars:
-    QUERY_DEFAULTS_LIMIT: "25"
-    AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
-    PERSISTENCE_DATA_PATH: /var/lib/weaviate
-  volumes:
-    - name: weaviate-data
-      size: 5Gi
-      mountPath: /var/lib/weaviate
-```
-
-**Connect:**
-```yaml
-vars:
-  WEAVIATE_URL: http://weaviate.pod:8080
-```
-
-### Milvus (Standalone)
-
-```yaml
-- name: milvus
-  image: milvusdb/milvus:latest
-  servicePorts: [19530, 9091]
-  command: milvus run standalone
-  vars:
-    ETCD_ENDPOINTS: etcd.pod:2379
-  volumes:
-    - name: milvus-data
-      size: 10Gi
-      mountPath: /var/lib/milvus
-
-- name: etcd
-  image: quay.io/coreos/etcd:v3.5.5
-  servicePorts: [2379, 2380]
-  command: etcd --advertise-client-urls=http://0.0.0.0:2379 --listen-client-urls=http://0.0.0.0:2379
-```
-
-### ChromaDB
-
-```yaml
-- name: chroma
-  image: chromadb/chroma:latest
-  servicePorts: [8000]
-  vars:
-    IS_PERSISTENT: "TRUE"
-    PERSIST_DIRECTORY: /chroma/data
-  volumes:
-    - name: chroma-data
-      size: 5Gi
-      mountPath: /chroma/data
-```
-
-**Connect:**
-```yaml
-vars:
-  CHROMA_URL: http://chroma.pod:8000
-```
-
-## AI/ML Services
+## Models
 
 ### Ollama
 
 ```yaml
 - name: ollama
-  image: ollama/ollama:latest
+  image: ollama/ollama:0.9.0
+  resourceType: statefulset
   servicePorts: [11434]
-  useGPU: true
-  command: ollama serve
   volumes:
-    - name: ollama-models
-      size: 50Gi
-      mountPath: /root/.ollama
+    - name: models
+      size: 20Gi
+      mountPath: /root/.ollama   # downloaded models live here
 ```
 
-**Connect:**
-```yaml
-vars:
-  OLLAMA_HOST: http://ollama.pod:11434
-```
+Connect from another pod with: `OLLAMA_URL: http://ollama.pod:11434`
 
-### vLLM
+- **No `command`, no `entrypoint`.** The image already runs `ollama serve` on all interfaces. `command: "ollama serve"` becomes `ollama ollama serve` and fails.
+- The image ships with no model. Have the app pull the model it needs on start (`POST /api/pull` with the model name). The volume keeps it, so later starts skip the download.
+- A small model (around 3B parameters) runs on CPU. Add `useGPU: true` only if the user's plan includes GPUs; check with `nexlayer_list_models` first.
+
+## The app's own code
+
+These use the image built from the repo (`nexlayer_remote_build`). A runtime image like `node:20` or `python:3.12` with a start command deploys no code: build the repo instead.
+
+### Public service at a path
 
 ```yaml
-- name: vllm
-  image: vllm/vllm-openai:latest
-  servicePorts: [8000]
-  useGPU: true
-  command: python -m vllm.entrypoints.openai.api_server --model mistralai/Mistral-7B-Instruct-v0.2
+- name: api
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  path: /api
+  servicePorts: [8080]   # the port the app listens on, on 0.0.0.0
   vars:
-    HF_TOKEN: your-huggingface-token
+    DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+    APP_URL: <% URL %>
 ```
 
-**Connect:**
-```yaml
-vars:
-  VLLM_URL: http://vllm.pod:8000/v1
-```
+Exactly one pod in the file has `path: /`.
 
-### Text Generation Inference (TGI)
+### Background worker
 
 ```yaml
-- name: tgi
-  image: ghcr.io/huggingface/text-generation-inference:latest
-  servicePorts: [80]
-  useGPU: true
+- name: worker
+  image: registry.nexlayer.io/user_01example/shop:3f2a91c   # often the same image as the API
+  entrypoint: "node worker.js"   # one string: the worker's start command
+  replicas: 2
+  servicePorts: [8001]           # required by the validator; nothing needs to listen
   vars:
-    MODEL_ID: mistralai/Mistral-7B-Instruct-v0.2
-    HF_TOKEN: your-huggingface-token
+    REDIS_URL: redis://redis.pod:6379
 ```
 
-**Connect:**
-```yaml
-vars:
-  TGI_URL: http://tgi.pod:80
-```
+A pod that keeps running needs a `servicePorts` entry, even without a `path`. Any unused port works; nothing connects to it, so don't add a web server for it. If the work finishes and exits, use a job or a scheduled job instead.
 
-## Message Queues
-
-### RabbitMQ
+### Job (runs once to completion)
 
 ```yaml
-- name: rabbitmq
-  image: rabbitmq:3-management
-  servicePorts: [5672, 15672]
+- name: migrate
+  image: registry.nexlayer.io/user_01example/shop:3f2a91c
+  resourceType: job
+  entrypoint: "npm run migrate"
   vars:
-    RABBITMQ_DEFAULT_USER: admin
-    RABBITMQ_DEFAULT_PASS: changeme
-  volumes:
-    - name: rabbitmq-data
-      size: 2Gi
-      mountPath: /var/lib/rabbitmq
+    DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 ```
 
-**Connect:**
-```yaml
-vars:
-  AMQP_URL: amqp://admin:changeme@rabbitmq.pod:5672
-  RABBITMQ_MANAGEMENT_URL: http://rabbitmq.pod:15672
-```
+No `servicePorts`, no `path`. The database may still be starting when the job runs, so have the script retry until it connects, and make it safe to run twice.
 
-### NATS
+### Scheduled job
 
 ```yaml
-- name: nats
-  image: nats:latest
-  servicePorts: [4222, 8222]
-  command: -js
-  volumes:
-    - name: nats-data
-      size: 1Gi
-      mountPath: /data
-```
-
-**Connect:**
-```yaml
-vars:
-  NATS_URL: nats://nats.pod:4222
-```
-
-## Web Servers & Proxies
-
-### Nginx
-
-```yaml
-- name: nginx
-  image: nginx:alpine
-  path: /
-  servicePorts: [80]
-```
-
-### Caddy
-
-```yaml
-- name: caddy
-  image: caddy:2-alpine
-  path: /
-  servicePorts: [80, 443]
-```
-
-### Traefik
-
-```yaml
-- name: traefik
-  image: traefik:v3.0
-  path: /
-  servicePorts: [80, 8080]
-  command: --api.insecure=true --providers.docker=false
-```
-
-## Application Runtimes
-
-### Node.js
-
-```yaml
-- name: node-app
-  image: node:20-alpine
-  path: /
-  servicePorts: [3000]
+- name: nightly-cleanup
+  image: registry.nexlayer.io/user_01example/shop:3f2a91c
+  resourceType: cronjob
+  schedule: "0 3 * * *"   # 5-field cron, or @hourly / @daily / @weekly
+  entrypoint: "npm run cleanup"
   vars:
-    NODE_ENV: production
-    PORT: "3000"
-  command: node server.js
+    DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 ```
 
-### Python (FastAPI/Flask)
+`schedule` is required for a `cronjob`. No `servicePorts`, no `path`.
+
+### A full shell line
+
+When the start needs more than one command, use a shell:
 
 ```yaml
-- name: python-app
-  image: python:3.12-slim
-  path: /
-  servicePorts: [8000]
-  command: gunicorn -w 4 -b 0.0.0.0:8000 app:app
-```
-
-### Go
-
-```yaml
-- name: go-app
-  image: golang:1.22-alpine
-  path: /
+- name: api
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  path: /api
   servicePorts: [8080]
-  command: ./main
+  entrypoint: "sh"
+  command: '-c "npm run migrate && npm start"'
 ```
 
-### Java (Spring Boot)
-
-```yaml
-- name: java-app
-  image: eclipse-temurin:21-jre
-  path: /
-  servicePorts: [8080]
-  vars:
-    JAVA_OPTS: -Xmx512m
-  command: java -jar app.jar
-```
-
-## Search Engines
-
-### Elasticsearch
-
-```yaml
-- name: elasticsearch
-  image: elasticsearch:8.12.0
-  servicePorts: [9200, 9300]
-  vars:
-    discovery.type: single-node
-    xpack.security.enabled: "false"
-    ES_JAVA_OPTS: -Xms512m -Xmx512m
-  volumes:
-    - name: es-data
-      size: 10Gi
-      mountPath: /usr/share/elasticsearch/data
-```
-
-**Connect:**
-```yaml
-vars:
-  ELASTICSEARCH_URL: http://elasticsearch.pod:9200
-```
-
-### Meilisearch
-
-```yaml
-- name: meilisearch
-  image: getmeili/meilisearch:latest
-  servicePorts: [7700]
-  vars:
-    MEILI_MASTER_KEY: changeme
-  volumes:
-    - name: meili-data
-      size: 5Gi
-      mountPath: /meili_data
-```
-
-**Connect:**
-```yaml
-vars:
-  MEILISEARCH_URL: http://meilisearch.pod:7700
-  MEILISEARCH_KEY: changeme
-```
-
-## Caching
-
-### Memcached
-
-```yaml
-- name: memcached
-  image: memcached:alpine
-  servicePorts: [11211]
-  command: memcached -m 256
-```
-
-**Connect:**
-```yaml
-vars:
-  MEMCACHED_URL: memcached.pod:11211
-```
-
-## Monitoring
-
-### Prometheus
-
-```yaml
-- name: prometheus
-  image: prom/prometheus:latest
-  servicePorts: [9090]
-  volumes:
-    - name: prometheus-data
-      size: 5Gi
-      mountPath: /prometheus
-```
-
-### Grafana
-
-```yaml
-- name: grafana
-  image: grafana/grafana:latest
-  path: /grafana
-  servicePorts: [3000]
-  vars:
-    GF_SECURITY_ADMIN_PASSWORD: admin
-  volumes:
-    - name: grafana-data
-      size: 1Gi
-      mountPath: /var/lib/grafana
-```
-
-## Complete Stack Examples
-
-### MERN Stack
-
-```yaml
-application:
-  name: mern-app
-  pods:
-    - name: frontend
-      image: my-react-app:latest
-      path: /
-      servicePorts: [3000]
-      vars:
-        REACT_APP_API_URL: http://api.pod:5000
-
-    - name: api
-      image: my-express-api:latest
-      path: /api
-      servicePorts: [5000]
-      vars:
-        MONGODB_URI: mongodb://admin:changeme@mongodb.pod:27017/appdb
-        JWT_SECRET: your-jwt-secret
-
-    - name: mongodb
-      image: mongo:7
-      servicePorts: [27017]
-      vars:
-        MONGO_INITDB_ROOT_USERNAME: admin
-        MONGO_INITDB_ROOT_PASSWORD: changeme
-      volumes:
-        - name: mongo-data
-          size: 10Gi
-          mountPath: /data/db
-```
-
-### RAG Application
-
-```yaml
-application:
-  name: rag-app
-  pods:
-    - name: app
-      image: my-rag-app:latest
-      path: /
-      servicePorts: [8000]
-      vars:
-        OLLAMA_URL: http://ollama.pod:11434
-        QDRANT_URL: http://qdrant.pod:6333
-        REDIS_URL: redis://redis.pod:6379
-      secrets:
-        - name: openai-key
-          data: sk-your-openai-key
-          fileName: openai.key
-          mountPath: /var/secrets
-
-    - name: ollama
-      image: ollama/ollama:latest
-      servicePorts: [11434]
-      useGPU: true
-      command: ollama serve
-      volumes:
-        - name: ollama-models
-          size: 50Gi
-          mountPath: /root/.ollama
-
-    - name: qdrant
-      image: qdrant/qdrant:latest
-      servicePorts: [6333]
-      volumes:
-        - name: qdrant-data
-          size: 10Gi
-          mountPath: /qdrant/storage
-
-    - name: redis
-      image: redis:7-alpine
-      servicePorts: [6379]
-      command: redis-server --appendonly yes
-      volumes:
-        - name: redis-data
-          size: 1Gi
-          mountPath: /data
-```
-
-### LangChain + Streamlit
-
-```yaml
-application:
-  name: langchain-demo
-  pods:
-    - name: app
-      image: my-langchain-app:latest
-      path: /
-      servicePorts: [8501]
-      vars:
-        OLLAMA_BASE_URL: http://ollama.pod:11434
-        CHROMA_URL: http://chroma.pod:8000
-      secrets:
-        - name: openai-key
-          data: sk-your-key
-          fileName: api_key
-          mountPath: /app/secrets
-      command: streamlit run app.py --server.port=8501 --server.address=0.0.0.0
-
-    - name: ollama
-      image: ollama/ollama:latest
-      servicePorts: [11434]
-      useGPU: true
-
-    - name: chroma
-      image: chromadb/chroma:latest
-      servicePorts: [8000]
-      vars:
-        IS_PERSISTENT: "TRUE"
-      volumes:
-        - name: chroma-data
-          size: 5Gi
-          mountPath: /chroma/data
-```
+`command` and `entrypoint` are always one string each. A list makes the deploy fail. Inside, only double quotes group words: single quotes break the shell line.

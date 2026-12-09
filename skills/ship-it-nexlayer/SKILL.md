@@ -1,176 +1,208 @@
 ---
 name: ship-it-nexlayer
-description: Deploy any containerized app to Nexlayer and return a live URL. Use when the user says ship, deploy, host, publish, or launch an app, or names Nexlayer.
+description: Deploy any app to Nexlayer and hand back a live URL that works. Use when the user says ship, deploy, host, publish, put it online or launch, names Nexlayer, or asks to update an app already on Nexlayer.
 license: MIT
 metadata:
   author: nexlayer
-  version: "3.0.0"
-  validated: "MCP verified"
-allowed-tools: Bash(npx:*) Bash(docker:*) Bash(git:*) Read Write Edit
+  version: "4.0.0"
 ---
 
-# Ship It with Nexlayer
+# Ship it with Nexlayer
 
-## Decision Tree
+You turn the user's code into a live app at a URL, then prove it works. One file, `nexlayer.yaml`, says what runs. Nexlayer builds the images, runs every service, gives the app a URL and keeps it up.
 
-```
-USER REQUEST
-    ├─► "Deploy this app" / "Ship to cloud"
-    │       ├─► Has Dockerfile? ──► YES ──► Build & Push ──► Create YAML ──► Validate ──► Deploy
-    │       │                   └─► NO  ──► Generate Dockerfile ──► Build & Push ──► ...
-    │       └─► Has nexlayer.yaml? ──► YES ──► Validate & Deploy
-    │                              └─► NO  ──► Generate & Deploy
-    ├─► "Fix deployment" / "Not working" ──► Reference: TROUBLESHOOTING
-    └─► "Migrate from another platform"  ──► Reference: MIGRATION
-```
+The user wants the URL and a sentence saying it works. Don't make them choose infrastructure, paste credentials or read logs.
 
-## Hard Constraints (NEVER violate)
+## The fast path
 
-| Rule | Constraint | Example |
-|------|-----------|---------|
-| App name | `^[a-z][a-z0-9.-]{2,63}$` | `my-app` ✅ `MyApp` ❌ |
-| Pod name | `^[a-z][a-z0-9-]{1,63}$` | `api` ✅ `API` ❌ |
-| Image | Must include `:tag` | `nginx:latest` ✅ `nginx` ❌ |
-| servicePorts | Required array, min 1 (optional for `resourceType: job`/`cronjob`) | `[3000]` ✅ |
-| path | At least one pod must have it (except all-`job`/`cronjob` manifests, which need no path) | `path: /` |
-| subdomain | Optional DNS label; requires `application.url` (custom domain) | `subdomain: api` |
-| Volume size | `^[0-9]+(Mi\|Gi)$` | `10Gi` ✅ `10gb` ❌ |
-| resourceType | Optional (v2 only): `deployment` (default), `statefulset` (databases/queues), `daemonset` (one pod per node), `job` (run-to-completion), or `cronjob` (recurring, needs `schedule`) | `resourceType: cronjob` |
-| schedule | v2 only; required for `cronjob`. 5-field cron or `@macro` | `schedule: "0 3 * * *"` |
-| Replicas | Optional integer ≥ 1 (default 1). Stateless pods only | `replicas: 3` |
-| Resources (optional) | K8s units: cpu `500m`/`1`, memory `512Mi`/`1Gi` | `resources: { requests: { cpu: 500m, memory: 512Mi }, limits: { cpu: 2, memory: 1Gi } }` |
-| PostgreSQL volume | Mount to `/var/lib/postgresql/data` + `PGDATA: /var/lib/postgresql/data/pgdata` | Data dir must be a subdirectory of the mount |
-| Platform | `linux/amd64` | ARM builds fail on Nexlayer |
+| You have | Do this |
+|---|---|
+| A shell, with the `nexlayer` CLI on it (`nexlayer --version` answers) | Run `nexlayer ship --json` in the repo. It runs the whole loop: check, build, deploy, verify, and explains any failure. Read **CLI** below. |
+| The Nexlayer MCP tools | Follow the **six steps** below. |
+| Neither | Connect the MCP: `npx @nexlayer/mcp-install`. If you can't, read reference `MCP-SETUP`. |
 
-## Communication Rules (CRITICAL)
+## The six steps (MCP)
 
-| Context | Use | Example | Why |
-|---------|-----|---------|-----|
-| Server → Server | `.pod` DNS | `db.pod:5432` | Internal cluster DNS |
-| Browser → Server | `<% URL %>` | `<% URL %>/api` | Browsers can't resolve .pod |
-| OAuth/Webhooks | `<% URL %>` | `<% URL %>/auth/callback` | External callbacks need public URL |
-| `REACT_APP_*` | `<% URL %>` | NEVER `.pod` | Runs in browser |
-| `NEXT_PUBLIC_*` | `<% URL %>` | NEVER `.pod` | Runs in browser |
-| `VITE_*` | `<% URL %>` | NEVER `.pod` | Runs in browser |
-| `DATABASE_URL` | `.pod` | `postgresql://user:pass@db.pod:5432/app` | Server-side only |
-| `REDIS_URL` | `.pod` | `redis://redis.pod:6379` | Server-side only |
+**1. Know the workspace.** Call `nexlayer_list_projects`. It lists the user's apps, their URLs and whether each is up.
+- Deploying under an existing app's `name` **updates that app in place**. Do that only when the user means that app.
+- For a new app, pick a name that isn't taken: the repo or folder name, lowercase, with hyphens.
 
-**Scriptlets:** `<% URL %>` resolves to the full deployment URL with scheme (`https://app.example.com`). `<% DOMAIN %>` is the same but bare — just the domain/host, no `https://` (`app.example.com`). Use `<% DOMAIN %>` for cookie domains, host allowlists, or anywhere a scheme-less hostname is required.
+**2. Build the images.** Only code from the repo needs building. Public images like `postgres:16.4` don't.
+- Call `nexlayer_remote_build` with `repoUrl` (a GitHub URL or `owner/repo`) and `tag` (a git SHA or `v1.2.0`, never `latest`).
+- It returns a `buildId`. Call again with `buildId` about every 30 s until you see `## Build Complete`. Builds take 1–5 minutes.
+- Copy the exact `**Image:**` reference into `nexlayer.yaml`.
+- The build uses the Dockerfile committed in the repo, and writes one if there is none. Commit and **push** first: the build reads GitHub, not your disk.
+- Monorepo: one build per service, each with its own `contextPath`, `dockerfile` and `imageName` (`shop-web`, `shop-api`). Without `imageName`, every build pushes to the repo's name and overwrites the last.
+- The build reads the repo's default branch. Pushed somewhere else? Pass `branch`.
+- No GitHub repo, or the code isn't pushed: use the CLI's `nexlayer build <folder>`, which uploads local files. Without the CLI, ask the user to push to GitHub.
 
-## MCP Tool Workflow (Steps 0-10)
+**3. Write `nexlayer.yaml`** in the repo root. Follow **Writing nexlayer.yaml** below. For a stack that doesn't match the example, load reference `EXAMPLES` and start from the closest one. If the repo already has one, read it and keep its notation exactly (`${NAME}`, `<% URL %>`, `<name>.pod`).
 
-**LOCAL OPERATIONS (Steps 0-3):**
-0. Clone repo (`git clone`)
-1. Verify workspace (`pwd`, `ls -la`)
-2. Check existing Dockerfiles
-3. Generate/update Dockerfiles — see reference: BUILD-AND-PUSH. Must target `linux/amd64`.
+**4. Check it.** Call `nexlayer_validate_yaml` with `yamlContent`.
+- Fix every error and deploy only on `Status: VALID`.
+- Then check the four things it can't see yet:
+  - `command` / `entrypoint` are single strings
+  - there are no unknown fields
+  - every database has a volume
+  - the first port of the public service is the port the app listens on
 
-**MCP TOOLS (Steps 4-10):**
-4. `nexlayer_remote_build repoUrl=<github url> tag=<version>` — builds the repo's committed Dockerfile on Nexlayer's build cluster and pushes the image to the user's registry. **No local Docker, no registry login, no credentials.** It returns a `buildId`; call it again with `buildId=<id>` until it reports **Build Complete** with the exact image reference (`registry.nexlayer.io/<userID>/<repo>:<tag>`) and digest. Use an immutable tag (e.g. `v0.0.1` or a git SHA) — `latest` is rejected. Pass `dockerfile` / `contextPath` for monorepos. A committed Dockerfile is always used as-is; if the repo has none, the build service generates one with a model (falling back to built-in templates for Go, Node, Python, Java, Rust, Ruby, PHP, .NET, Elixir, C/C++). For anything non-trivial, commit your own Dockerfile (step 3) and push it to GitHub. `nexlayer_build_and_push_image` only previews the target reference; it never returns a credential and never pushes. Do NOT run `docker login` / `docker push` or put tokens in shell commands.
-5. `nexlayer_get_schema` — get valid YAML structure
-6. Create `nexlayer.yaml` in project root (use the image reference from step 4)
-7. `nexlayer_validate_yaml` — MUST pass before deploy
-8. `nexlayer_deploy` — deploy the YAML
-9. `nexlayer_check_deployment_status applicationName=<name> environment=<Environment from the deploy response>` — pod state, with the error when a pod is crashing. For the container's own output, call `nexlayer_get_deployment_logs`.
-10. Open the live URL yourself before reporting it. Fetch it (or a health/version endpoint) and confirm it serves the revision you just deployed, not only an HTTP 200: during an update the previous version can keep answering for a minute or more. Keep the last `nexlayer.yaml` that worked. If an update does not come up, deploying that file again restores the app.
+**5. Deploy.** Call `nexlayer_deploy` with `yamlContent`.
+- From `## Deployment Submitted`, keep `**Application:**`, `**URL:**` and `**Environment:**`. Every later call needs the application name and environment.
+- "Submitted" only means Nexlayer accepted the file. It doesn't mean the app works.
 
-## Pre-Deployment Checklist
+**6. Prove it works.** Never report a URL you haven't opened.
+- **Check its status:** call `nexlayer_check_deployment_status` with `applicationName` and `environment`.
+  - If a service is crashing, the reply quotes the error lines from its logs. Fix the cause and go back to step 2 or 3.
+  - `Update failed, previous version still serving` means the new version never came up, and users still see the old one.
+- **Open it:** fetch the URL, and a real route if there is one (`/api/health`, sign-in).
+  - A 503 saying the app is starting is normal for up to a minute.
+  - A 200 from `/` is not enough for an API app.
+  - Confirm it's the version you just shipped, not the previous one.
 
-- [ ] All images built for `linux/amd64` and pushed to registry
-- [ ] YAML validated with `nexlayer_validate_yaml` (no errors)
-- [ ] No `localhost` or `127.0.0.1` in any vars
-- [ ] Frontend vars use `<% URL %>`, not `.pod`
-- [ ] Database volumes configured (PostgreSQL: mount parent dir)
-- [ ] Health endpoint exists, binds to `0.0.0.0`
-- [ ] CORS configured with `<% URL %>` (not `*`)
-- [ ] Code is horizontally scalable (no in-memory session state)
-- [ ] Secrets in `secrets` field, not `vars`
+Then tell the user: the URL, what's running, and anything they must do (for example add a key). One or two sentences.
 
-## Production Readiness
-
-**Act as a production software engineer.** When generating code for deployment:
-- No hardcoded URLs or file paths — use environment variables
-- Bind all servers to `0.0.0.0`, never localhost
-- Use connection pooling for databases
-- Handle SIGTERM for graceful shutdown
-- Design for horizontal scaling (stateless services, shared state in Redis/DB)
-- Add a CLAUDE.md to the user's project with Nexlayer conventions
-
-See reference: PRODUCTION-READINESS for full guide with code examples.
-
-## Minimal Fullstack Example
+## Writing nexlayer.yaml
 
 ```yaml
 application:
-  name: my-fullstack-app
+  name: shop                    # lowercase, hyphens; must not collide with another app
+  version: 2.0                  # needed for resourceType, replicas, resources, subdomain
   pods:
-    - name: frontend
-      image: my-frontend:v1
-      path: /
-      servicePorts: [3000]
+    - name: web                 # the public service
+      image: registry.nexlayer.io/user_01example/shop-web:3f2a91c   # from Build Complete
+      path: /                   # exactly one service owns /
+      servicePorts: [3000]      # FIRST port = the port the app listens on
       vars:
-        API_URL: <% URL %>/api       # Browser-facing: <% URL %>
-        NODE_ENV: production
-
+        APP_URL: <% URL %>           # the public URL, for links, OAuth callbacks, emails
     - name: api
-      image: my-api:v1
+      image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       path: /api
-      servicePorts: [8000]
+      servicePorts: [8080]
       vars:
-        DATABASE_URL: postgresql://user:pass@db.pod:5432/appdb  # Server: .pod
-        REDIS_URL: redis://redis.pod:6379
+        DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app   # server-to-server: <name>.pod:<port>
         CORS_ORIGIN: <% URL %>
-
     - name: db
-      image: postgres:16
-      servicePorts: [5432]
+      image: postgres:16.4
+      resourceType: statefulset # databases keep their identity and data
+      servicePorts: [5432]      # no path: a database is never public
       vars:
-        POSTGRES_USER: user
-        POSTGRES_PASSWORD: pass
-        POSTGRES_DB: appdb
-        PGDATA: /var/lib/postgresql/data/pgdata  # data dir in a subdirectory of the mount
+        POSTGRES_USER: app
+        POSTGRES_DB: app
+        POSTGRES_PASSWORD: ${DB_PASSWORD}   # a secret: see Secrets
+        PGDATA: /var/lib/postgresql/data/pgdata
       volumes:
         - name: pgdata
-          size: 10Gi
+          size: 5Gi
           mountPath: /var/lib/postgresql/data
-
-    - name: redis
-      image: redis:7-alpine
-      servicePorts: [6379]
-      command: redis-server --appendonly yes
-      volumes:
-        - name: redis-data
-          size: 1Gi
-          mountPath: /data
 ```
 
-## Deployment Types
+**Rules.** Each one prevents a real failure.
 
-| Type | YAML `url` field | Use Case |
-|------|-----------------|----------|
-| **Preview** | Omitted | Testing, demos, PR previews |
-| **Permanent** | `url: myapp.com` | Production — requires domain verification |
+1. **Only these fields exist:**
+   - under `application`: `name`, `version`, `url`, `registryLogin`, `pods`
+   - in each pod: `name`, `image`, `path`, `subdomain`, `servicePorts`, `vars`, `volumes`, `secrets`, `command`, `entrypoint`, `useGPU`, `resourceType`, `schedule`, `replicas`, `resources`
 
-For permanent deployments: `nexlayer_check_domain_configuration` → `nexlayer_add_domain_to_profile` → verify nameservers → deploy.
+   Anything else (`env`, `ports`, `environment`, `depends_on`) is silently ignored.
+2. **Names:** `application.name` is lowercase letters, digits and `-`, 3–64 characters (a `.` is allowed but dropped from the app's address, so avoid it). Pod names are lowercase letters, digits and `-`, unique, 2–64 characters.
+3. **Images** carry an immutable tag: `postgres:16.4`, a git SHA, `v1.2.0`. Never `latest`. Every image is `linux/amd64`.
+4. **Exactly one service has `path: /`.** Other public services use `/api`-style paths. Databases, caches and workers have no `path`. If the frontend serves its own `/api` routes (Next.js API routes, auth callbacks), give the separate API pod another path, such as `/backend`.
+5. **`servicePorts` is a list of integers.** On a public service the **first** port must be the one the app listens on, because public traffic goes there. Apps listen on `0.0.0.0`, never `localhost`.
+6. **`vars` is a map** (`KEY: value`), never a list of `name`/`value` entries.
+7. **`command` and `entrypoint` are one string each.** A list makes the deploy fail.
+   - `command` replaces the image's default arguments and is handed to the image's own entrypoint. For most images (`node`, `python`, `postgres`, `redis`) that runs your command as written: `command: "postgres -c max_connections=200"`. Images whose entrypoint is the program itself (`ollama/ollama`) need no `command`: `command: "ollama serve"` would run `ollama ollama serve`.
+   - To run something else entirely, set `entrypoint`: `entrypoint: "node server.js"`. Combined: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"' (the inner part in double quotes: only double quotes keep words together)`.
+   - Most images need neither.
+8. **Addresses:**
+   - **Service to service:** `<name>.pod:<port>` in `vars`, for example `db.pod:5432`. Never `localhost`.
+   - **The public URL:** `<% URL %>`, spelled exactly with the spaces, at most once per value. It becomes `https://<app-host>`. Use it for OAuth callbacks, CORS origins, links in emails, webhooks.
+   - **The bare host:** `<% DOMAIN %>`, for cookies and allowlists.
+   - **Browser code:** all services share one URL, so frontend code calls the API with a relative path (`fetch("/api/items")`).
+     - `NEXT_PUBLIC_*`, `VITE_*` and `REACT_APP_*` are fixed when the image is built, so a value in `vars` never reaches a bundle that's already built.
+     - Never put `.pod` addresses or secrets in them.
+9. **Databases and anything with data:** add `version: 2.0` at the top, `resourceType: statefulset` and a volume. Leave `replicas` out (one copy).
+   - **Postgres:** mount at `/var/lib/postgresql/data` and set `PGDATA: /var/lib/postgresql/data/pgdata`.
+   - Other engines are in `POD-TEMPLATES`.
+10. **Volumes:** sizes in `Mi` or `Gi` (`10Gi`, never `10GB`). Each `mountPath` is used once per pod. `secrets:` entries are files (`name`, `data`, `mountPath`, `fileName`), not environment variables, and never under `/run`.
+11. **`url`:**
+    - Leave it out and Nexlayer gives the app its own URL, which stays the same across updates.
+    - Set it only to a custom domain the user has verified (reference `LAUNCHFILE-SCHEMA`), with no `https://`.
+    - `subdomain` needs `url`. A pod with `subdomain: api` is served at `api.<url>` and is no longer part of the main URL. Inside that pod, `<% URL %>` is its own host.
 
-## Registry Login
+### Secrets
 
-There is no registry login step. Images are built and pushed server-side by `nexlayer_remote_build`, which uses the user's session internally; no token is ever shown to or handled by the agent. Never copy a session JWT into a shell command.
+Never write a real secret into a file that gets committed, and never ask the user to paste one into the chat.
 
-Image format: `registry.nexlayer.io/<userID>/<repo>:<tag>` — `<userID>` is derived from your JWT `sub` claim; `<tag>` must be immutable (`latest` rejected).
+- **Write secrets as `${NAME}`** in the committed file, for example `POSTGRES_PASSWORD: ${DB_PASSWORD}`. Use the same `${NAME}` everywhere the value is needed.
+- **With the CLI:** the user stores each value once with `nexlayer vault set NAME`, and `nexlayer ship` fills it in at deploy.
+- **With the MCP only:** the `yamlContent` you send to `nexlayer_deploy` must have every `${NAME}` replaced by its value. Build that copy in memory and never write it to disk.
+  - **Internal-only values** (a database password the app creates itself): on the **first** deploy, generate one with letters and digits only (`openssl rand -hex 24`; other characters break connection URLs and YAML) and save it as `NAME=value` in the repo's `.env`, after checking `.env` is in `.gitignore`.
+    - Every later deploy must send the same value: the database keeps the password it started with, so a new one locks the app out of its own data and takes it down.
+    - **The app already exists** (it's in `nexlayer_list_projects`) **but `.env` doesn't have the value** (a fresh clone, another machine): never generate a new one. Read it from the running database (debug-nexlayer: open a shell on the db pod, `printenv POSTGRES_PASSWORD`) or ask the user, then save it to `.env`.
+  - **Values from outside** (a payment or AI provider key): read the user's own `.env` or environment, without printing the value. If it isn't there, tell the user which key is needed and where it goes.
+- **What Nexlayer does with a `${NAME}` that's still there:** it looks for a variable called `NAME` in any pod's `vars` in the same file. If none exists, the deploy is refused: `Cannot reference variable ${NAME} … unknown`.
 
-## Reference Documents
+## Updating an app
 
-Use `nexlayer_get_skill_content` with the `reference` parameter to access:
+- Deploy the same `name` again with new image tags. The URL stays the same.
+- **Keep the last `nexlayer.yaml` that worked.** If an update doesn't come up, deploying that file again restores the app.
+- Never delete an app to "start fresh" unless the user asks. Deleting loses its data.
 
-| Reference | When to Use |
-|-----------|-------------|
-| `PRODUCTION-READINESS` | Production code patterns, CLAUDE.md template, scaling |
-| `BUILD-AND-PUSH` | Docker build, registry push, multi-stage builds |
-| `POD-TEMPLATES` | Ready-to-use pod configs (Postgres, Redis, Ollama, etc.) |
-| `LAUNCHFILE-SCHEMA` | Complete YAML field reference |
-| `ANTIPATTERNS` | Common YAML mistakes and fixes |
-| `ARCHITECTURE-ANTIPATTERNS` | Infrastructure design mistakes |
-| `TROUBLESHOOTING` | Debugging failed deployments |
-| `MIGRATION` | Migrate an app from another hosting platform |
-| `MCP-SETUP` | IDE configuration for MCP |
+## When something fails
+
+| You see | It means | Do |
+|---|---|---|
+| `Status: INVALID` | The file breaks a rule | Fix each error as written, then validate again |
+| `Invalid YAML … Cannot reference variable ${X}` | No pod defines `X` | Define `X` in a pod's `vars`, or fill the value in (Secrets) |
+| `Deployment Failed (HTTP 500)` right after deploy | Usually a `command`/`entrypoint` written as a list | Make it one string |
+| `Deployment Not Allowed` | Plan limit | Tell the user and pass on the link. Don't delete their apps to make room |
+| `Cannot verify user identity` | Not signed in | Ask the user to reconnect the Nexlayer MCP. Don't look for other credentials |
+| `needs a signed-in session, not an API key` (remote build) | API-key session | Use the CLI's `nexlayer build`, or ask the user to sign in |
+| `## Build Failed` | The image didn't build | Read **Reason** and **Suggestions**, fix the Dockerfile, push, rebuild with a new tag |
+| A crash with error lines (status) | The app exits on start | Fix that error in the code or `vars`, rebuild, redeploy |
+| `No environment found` (status, logs) | Missing `environment` | Pass the `**Environment:**` value from the deploy reply |
+| `Full output cached … (ref: …)` | Long answer | `nexlayer_fetch_result` with the ref, within 30 minutes |
+| `Nexlayer's deployment skills didn't load` | Nexlayer-side problem | Tell the user, and retry in a few minutes |
+
+Still stuck: use the `debug-nexlayer` skill.
+
+## CLI
+
+When `nexlayer` is installed, prefer it. One command does the loop, and every answer ends with the next step.
+
+```bash
+nexlayer ship --json        # check → build → deploy → verify → (if not ✓) why
+nexlayer ship --plan        # what ship would do, changing nothing
+nexlayer status --json      # what's live, and whether this checkout is what's running
+nexlayer why --check /api/health   # diagnose, and remember a route to check
+nexlayer logs               # every service's logs
+nexlayer help --json        # every command and the rules, in one call
+```
+
+- **Exit codes:**
+  - `0`: working
+  - `1`: deployed but broken (run `nexlayer why`)
+  - `2`: couldn't confirm
+  - `3`: needs the user (sign-in, keys, plan)
+  - `4`: fix what it says
+  - `5`: Nexlayer had a problem. Wait 2 minutes and retry, changing nothing.
+- **Time:** `ship` and `build` take minutes. Run them in the background or with a long timeout. If one gets cut off, run `nexlayer status` before shipping again.
+- **Sign-in:** `nexlayer login` prints a link for the user to approve. Don't approve it yourself or sign in another way.
+
+## References
+
+Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):
+
+| Reference | When |
+|---|---|
+| `EXAMPLES` | Complete, correct files: website, full stack with Postgres, AI app with a model, background worker and scheduled job, custom domain |
+| `LAUNCHFILE-SCHEMA` | Every field and rule, with wrong and right examples, plus custom domains |
+| `POD-TEMPLATES` | Ready services: Postgres, MySQL, MongoDB, Redis, workers, jobs, scheduled jobs, GPU models |
+| `BUILD-AND-PUSH` | Dockerfiles that build first time, monorepos, code that isn't on GitHub |
+| `TROUBLESHOOTING` | Every error message and its fix, and what to check when the app is up but wrong |
+| `PRODUCTION-READINESS` | Code changes an app needs to run well: binding, health, shutdown, state |
+| `ANTIPATTERNS` | The mistakes agents make most, side by side with the fix |
+| `ARCHITECTURE-ANTIPATTERNS` | Splitting an app into services the right way |
+| `MIGRATION` | Moving an app from another platform |
+| `MCP-SETUP` | Connecting Nexlayer to an agent |
+
+Every example in these references passes the validator and follows every rule above.

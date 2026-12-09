@@ -27,7 +27,7 @@ Scope: everything this repo publishes — the working tree **and** the git histo
 
 **`.gitignore`.** Added `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `credentials.json`, `service-account*.json` so a future accident is harder.
 
-**`SECURITY.md`.** Reporting path (support@nexlayer.com, not a public issue), plus an explicit statement of what runs where — useful for a reviewer and for anyone deciding whether to trust the hook.
+**`SECURITY.md`.** Reporting path (support@nexlayer.com, not a public issue), plus an explicit statement of what runs where — useful for a reviewer. (The hook it mentioned was removed in 1.2.0; the plugin now runs no local code.)
 
 ## Accepted, with reasoning
 

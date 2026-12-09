@@ -14,16 +14,13 @@ This repo is a distribution package: documentation, YAML examples, and a manifes
 |-----------|--------------|------------|
 | `mcp.json` | Points the client at `https://mcp.nexlayer.ai/api/mcp` over HTTPS | Nothing local; the server is hosted and authenticates each user over OAuth/SSO |
 | `skills/`, `commands/`, `agents/`, `rules/` | Markdown instructions for the agent | Nothing executes |
-| `hooks/nexlayer-yaml-check.py` | Reads a `nexlayer.yaml` you just edited and prints advisory findings | Locally, when your client fires a file-edit hook |
 | `scripts/` | Maintainer tooling — sync, validate, generate | Locally, only when you run it |
 
-The hook script is the only code this plugin runs on your machine. It reads the file you edited, writes findings to stdout, makes no network calls, and always exits 0 — it can report, never block or modify.
+The plugin runs no code on your machine: no hooks, no scripts, no local server. `scripts/` is maintainer tooling and never runs when the plugin is installed.
 
 ## Credentials
 
-The plugin never stores, transports, or logs a credential. Authentication happens between your client and `mcp.nexlayer.ai` over OAuth/SSO, and images are built and pushed on Nexlayer by the `nexlayer_remote_build` tool, so no registry credential ever reaches your agent or your shell. Every API key, password, and token in the examples under `skills/` is a placeholder (`sk-1234567890abcdef`, `ghp_xxxx`) — none is real, and none should be copied into a real deployment.
-
-Examples show plaintext values in `vars:` so the YAML shape is readable. In a real deployment, put anything sensitive in `secrets:`, not `vars:`.
+The plugin never stores, transports, or logs a credential. Authentication happens between your client and `mcp.nexlayer.ai` over OAuth/SSO, and images are built and pushed on Nexlayer by the `nexlayer_remote_build` tool, so no registry credential ever reaches your agent or your shell. The examples under `skills/` contain no secret values. Passwords and keys are written as `${NAME}` placeholders, which the agent fills in at deploy time without writing them to disk, and the skills tell the agent never to print them.
 
 ## Scope
 

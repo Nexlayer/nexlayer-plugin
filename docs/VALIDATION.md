@@ -2,7 +2,9 @@
 
 What this plugin ships was checked against the production Nexlayer MCP server (`https://mcp.nexlayer.ai/api/mcp`), not just against the source repo. Run date: 2026-08-20. Account: Pro, access level full.
 
-Re-run these checks before every release. `scripts/validate.py` covers the static half; this file covers the half that needs a live server.
+Re-run these checks before every release.
+
+> **1.2.0 note:** this run (2026-08-20) covered 1.0.x. 1.2.0 ships the next version of the skills (v4) ahead of the MCP server serving the same text, so §1's byte-for-byte match against the live server does not hold until that server release. Re-run §1 after it. `scripts/validate.py` covers the static half; this file covers the half that needs a live server.
 
 ## 1. Shipped skills are byte-identical to what the server serves
 
@@ -129,18 +131,7 @@ Unauthenticated MCP endpoint checks also passed: `https://mcp.nexlayer.ai/api/mc
 
 ## 10. Hook behavior
 
-`hooks/nexlayer-yaml-check.py` was exercised against every payload shape it will meet:
-
-| Case | Result |
-|------|--------|
-| `hooks/nexlayer-yaml-check.py path/to/nexlayer.yaml` | 14 findings on a deliberately broken file, including all five the server validator misses |
-| Claude Code `PostToolUse` payload (`tool_input.file_path`) | same 14 findings |
-| Cursor `afterFileEdit` payload (`file_path` + `edits[]`) | same 14 findings |
-| Payload naming an unrelated file | silent, exit 0 |
-| Empty stdin | silent, exit 0, no hang |
-| A correct `nexlayer.yaml` | silent, exit 0 |
-
-The script polls stdin with a timeout rather than blocking on read, so a host that leaves stdin open cannot wedge it, and it exits 0 on every path — a checker that blocks an edit would be worse than the problem it reports.
+Removed in 1.2.0: the plugin ships no hooks. See `docs/PLATFORMS.md`.
 
 ## Reproducing
 

@@ -1,0 +1,39 @@
+# API + Postgres, with a migration job and a nightly cleanup cronjob.
+# Use when work runs to completion instead of serving traffic: migrations,
+# seeding, reports, cleanups. Jobs and cronjobs need no servicePorts and no path.
+application:
+  name: invoices
+  version: 2.0                      # needed for job, cronjob and statefulset
+  pods:
+    - name: api
+      image: registry.nexlayer.io/user_01example/invoices:3f2a91c
+      path: /
+      servicePorts: [3000]
+      vars:
+        DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
+    - name: migrate
+      image: registry.nexlayer.io/user_01example/invoices:3f2a91c
+      resourceType: job             # runs once to completion, then stops
+      entrypoint: "npm run migrate" # retry until the database answers; safe to run twice
+      vars:
+        DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
+    - name: cleanup
+      image: registry.nexlayer.io/user_01example/invoices:3f2a91c
+      resourceType: cronjob
+      schedule: "0 3 * * *"         # 5-field cron; @daily also works
+      entrypoint: "npm run cleanup"
+      vars:
+        DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
+    - name: db
+      image: postgres:16.4
+      resourceType: statefulset
+      servicePorts: [5432]
+      vars:
+        POSTGRES_USER: invoices
+        POSTGRES_DB: invoices
+        POSTGRES_PASSWORD: ${DB_PASSWORD}
+        PGDATA: /var/lib/postgresql/data/pgdata
+      volumes:
+        - name: pgdata
+          size: 5Gi
+          mountPath: /var/lib/postgresql/data

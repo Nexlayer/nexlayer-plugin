@@ -10,13 +10,13 @@ So the per-host difference is three small JSON files, not three codebases:
 
 ```
 plugin.json                  ← Agent Plugins clients (VS Code, Copilot, Kiro, Devin fallback)
-.cursor-plugin/plugin.json   ← Cursor: commands/, agents/, rules/, hooks
-.claude-plugin/plugin.json   ← Claude Code and Grok: commands/, agents/, hooks
+.cursor-plugin/plugin.json   ← Cursor: commands/, agents/, rules/
+.claude-plugin/plugin.json   ← Claude Code and Grok: commands/, agents/
 .codex-plugin/plugin.json    ← Codex: skills + MCP + listing metadata
 .devin-plugin/plugin.json    ← Devin CLI: skills + MCP + subagents
 com.github.copilot/          ← Copilot namespace: agents (the only place VS Code reads them)
                                   ↓  all of them point at:
-skills/  commands/  agents/  rules/  hooks/  mcp.json  .mcp.json
+skills/  commands/  agents/  rules/  mcp.json  .mcp.json
 ```
 
 Each host manifest is 20-30 lines of metadata pointing at the same directories. `scripts/validate.py` fails if their `name`/`version` disagree or any path they name is missing, so they cannot drift apart quietly.
@@ -25,32 +25,23 @@ A `nexlayer-cursor` / `nexlayer-codex` / `nexlayer-claude-code` split would fork
 
 ## Support matrix
 
-| Client | Manifest it reads | Skills | MCP | Commands | Subagent | Rules | Hooks | Install |
-|--------|-------------------|:------:|:---:|:--------:|:--------:|:-----:|:-----:|---------|
-| Claude Code | `.claude-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | — | ✅ | `/plugin marketplace add Nexlayer/nexlayer-plugin` |
-| Cursor | `.cursor-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Customize → Nexlayer → Install |
-| Codex | `.codex-plugin/plugin.json` | ✅ | ✅ | — | — | — | ✅ | `codex plugin marketplace add Nexlayer/nexlayer-plugin` |
-| VS Code / Copilot | `plugin.json` + `com.github.copilot/` | ✅ | ✅ | — | ✅ | — | ➖ | Chat: Install Plugin From Source → repo URL |
-| Devin CLI | `.devin-plugin/plugin.json` | ✅ | ✅ | — | ✅ | ✅ | — | `devin plugins install Nexlayer/nexlayer-plugin` |
-| Grok | `.claude-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | — | ✅ | Add repo as a marketplace source, then trust |
-| Windsurf | none — MCP only | — | ✅ | — | — | — | — | `mcp.json` snippet from `references/MCP-SETUP.md` |
-| Cline / Roo / Kilo | none — MCP only | — | ✅ | — | — | — | — | Same snippet, per-client config path |
-| Anything else with MCP | none | — | ✅ | — | — | — | — | Point it at `https://mcp.nexlayer.ai/api/mcp` |
+| Client | Manifest it reads | Skills | MCP | Commands | Subagent | Rules | Install |
+|--------|-------------------|:------:|:---:|:--------:|:--------:|:-----:|---------|
+| Claude Code | `.claude-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | — | `/plugin marketplace add Nexlayer/nexlayer-plugin` |
+| Cursor | `.cursor-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | ✅ | Customize → Nexlayer → Install |
+| Codex | `.codex-plugin/plugin.json` | ✅ | ✅ | — | — | — | `codex plugin marketplace add Nexlayer/nexlayer-plugin` |
+| VS Code / Copilot | `plugin.json` + `com.github.copilot/` | ✅ | ✅ | — | ✅ | — | Chat: Install Plugin From Source → repo URL |
+| Devin CLI | `.devin-plugin/plugin.json` | ✅ | ✅ | — | ✅ | ✅ | `devin plugins install Nexlayer/nexlayer-plugin` |
+| Grok | `.claude-plugin/plugin.json` | ✅ | ✅ | ✅ | ✅ | — | Add repo as a marketplace source, then trust |
+| Windsurf | none — MCP only | — | ✅ | — | — | — | `mcp.json` snippet from `references/MCP-SETUP.md` |
+| Cline / Roo / Kilo | none — MCP only | — | ✅ | — | — | — | Same snippet, per-client config path |
+| Anything else with MCP | none | — | ✅ | — | — | — | Point it at `https://mcp.nexlayer.ai/api/mcp` |
 
-✅ shipped · ➖ host supports it, plugin-root variable for the hook command not documented, so left off · — host has no such concept or reads a location this repo does not ship
+✅ shipped · — host has no such concept or reads a location this repo does not ship
 
 Only Claude Code has been exercised by a live install (see the loading-rules section below and `docs/VALIDATION.md`). Codex was exercised by the Codex plugin validator and an isolated `CODEX_HOME` install. Cursor, VS Code, Devin, and Grok are conformance-by-documentation.
 
-**Hooks.** `hooks/nexlayer-yaml-check.py` runs after a file edit and checks `nexlayer.yaml` for the things the server-side validator lets through — untagged image, empty `servicePorts`, no pod with `path`, invalid pod name, unknown fields — plus the `version: 2.0` gate, `.pod` in browser-facing vars, loopback addresses, volume-size units, and the Postgres `PGDATA` trap. It is advisory: findings go to stdout, exit code is always 0, and it stays silent on a clean file or an unrelated edit. It walks every string in whatever JSON the host sends, so it finds the path in Claude Code's `tool_input.file_path`, Cursor's `file_path`, Codex's `apply_patch` patch text (resolved against `cwd`), and Copilot's `toolArgs`.
-
-Three hosts default to the same filename with two schemas, so the layout is:
-
-| File | Schema | Read by | How |
-|------|--------|---------|-----|
-| `hooks/hooks.json` | nested — `PostToolUse` → `matcher` → `hooks[]` with one shell-string `command` using `${CLAUDE_PLUGIN_ROOT}` | Claude Code, Codex | Both default to this path. Claude Code reads it **even when the manifest points elsewhere** (verified from a `--debug` session), so it has to be in this schema. Codex provides `CLAUDE_PLUGIN_ROOT` as an alias of `PLUGIN_ROOT`. Matcher covers Claude Code's `Write|Edit|MultiEdit|NotebookEdit` and Codex's `apply_patch`. |
-| `hooks/cursor.json` | flat — `"version": 1`, `afterFileEdit` → `command` | Cursor | `.cursor-plugin/plugin.json` points at it. Cursor's docs are explicit that a manifest `hooks` field replaces default discovery. The command is a plugin-relative script path, the form Cursor's own examples use; `${CURSOR_PLUGIN_ROOT}` is the documented alternative if the live install shows the relative path resolving elsewhere. |
-
-The cost of this split is that community scanners that look only for `hooks/hooks.json` (cursor.directory) will report a `PostToolUse` hook rather than Cursor's `afterFileEdit`. Cursor itself reads the manifest. The previous layout — Cursor's schema at the default name — produced `[WARN] hooks.afterFileEdit: unknown hook event` on every Claude Code session start for every user.
+**No hooks.** Up to 1.1.0 the plugin shipped an advisory `nexlayer.yaml` check as a file-edit hook. 1.2.0 removes it: it was the only code the plugin ran on a user's machine, Claude's plugin directory accepts local code only from verified organizations, and it needed Python on `PATH` (so it did nothing on a default Windows install). The checks it made now live in the `ship-it-nexlayer` skill and belong in Nexlayer's server-side validator. `scripts/validate.py` fails if a hook, a local script directory, or a locally launched MCP server comes back.
 
 **Loading rules that no schema check catches.** Each was found by installing the plugin and inspecting `claude plugin details` or a `--debug` session log, and each is now enforced by `scripts/validate.py`:
 
@@ -68,7 +59,7 @@ So the repo ships **both** `mcp.json` (Agent Plugins 1.0, Cursor, VS Code) and `
 
 **Transport type.** Both files declare `"type": "streamable-http"`, the Agent Plugins 1.0 value. Claude Code accepts it and normalises to HTTP (verified: a project `.mcp.json` with both `streamable-http` and `http` lists both as `(HTTP)`). Cursor's native remote-server shape is `{"url": …}` with no `type`; whether Cursor's plugin loader tolerates the extra key is unverified until a live install.
 
-**Windows.** The hook is a Python 3 script. Claude Code and Codex invoke it as `python3 "${CLAUDE_PLUGIN_ROOT}/…"`, which needs `python3` on `PATH` — present with the Microsoft Store Python, absent by default with the python.org installer, which ships `python` and `py`. Cursor invokes it by path, which relies on the shebang and does not work on Windows outside a POSIX shell. Cursor's own hook examples have the same property. Because the hook is advisory and exits 0, a Windows user loses the pre-deploy warnings and nothing else. Copilot's hook schema has separate `bash` and `powershell` commands — the only host that solves this — and is recorded below for when a plugin-root variable is confirmed for it.
+**Windows.** Nothing in the plugin runs locally, so Windows needs no extra setup.
 
 **Copilot.** VS Code auto-detects the format from the root manifest: a `plugin.json` carrying the Agent Plugins `$schema` is read as Agent Plugins 1.0, so skills come from `skills/`, MCP from `mcp.json`, and Copilot-specific content from `com.github.copilot/` — which VS Code documents as holding `agents/`, `hooks/`, `commands/`, and `rules/`. Custom agents are `com.github.copilot/agents/*.agent.md` (frontmatter `name`, `description`, optional `tools`), generated from `agents/` by `scripts/gen-host-components.py` and drift-checked by `validate.py`. `commands/` and `rules/` are not mirrored: VS Code's native formats there are `.prompt.md` and `.instructions.md` with `applyTo`, not the `.md`/`.mdc` this repo carries, and a wrong-format mirror is worse than none. Copilot CLI hooks are `{"version": 1, "hooks": {"postToolUse": [{"type": "command", "bash": "…", "powershell": "…"}]}}` with a camelCase `toolArgs` payload — schema verified, but no documented plugin-root variable for the command, so not shipped.
 

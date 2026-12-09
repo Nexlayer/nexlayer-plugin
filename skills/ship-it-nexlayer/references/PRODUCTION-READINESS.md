@@ -1,257 +1,118 @@
-# Production Readiness Guide
+# Production readiness
 
-> Build durable, horizontally scalable software — not just "works on localhost."
+Code changes that make an app run well on Nexlayer. Most apps need only the first three. Make them in the repo, commit, then build.
 
-## Mindset: Production Software Engineer
+## 1. Listen on 0.0.0.0, on the port in `servicePorts`
 
-When deploying to Nexlayer, you are shipping to a cloud platform with multiple containers communicating over a network. Code that works locally often fails in production because of hardcoded assumptions. Apply these principles:
+An app that listens on `localhost` or `127.0.0.1` can't be reached, and Nexlayer treats it as not ready. Read the port from `PORT`, defaulting to the first port in that pod's `servicePorts`.
 
-1. **No hardcoded URLs or paths** — every endpoint is an environment variable
-2. **Stateless by default** — no in-memory session state without a shared backing store
-3. **Horizontally scalable** — any container can be replicated without coordination
-4. **Fail gracefully** — handle network errors, timeouts, and missing dependencies
-
-## CLAUDE.md for Nexlayer Projects
-
-When deploying a user's project, create or update their `CLAUDE.md` with these conventions:
-
-```markdown
-# Nexlayer Deployment Conventions
-
-## Environment Variables (NEVER hardcode)
-- All service URLs come from environment variables
-- Frontend (browser-facing): use `<% URL %>` in nexlayer.yaml vars
-- Backend (server-to-server): use `.pod` DNS (e.g., `db.pod:5432`)
-- Bind all servers to `0.0.0.0`, never `localhost` or `127.0.0.1`
-
-## Container Requirements
-- Build for `linux/amd64` platform
-- Expose a health check endpoint at `/health` or `/healthz`
-- Handle SIGTERM for graceful shutdown
-- Use multi-stage Docker builds to minimize image size
-
-## Scalability Rules
-- No local file storage for user data (use volumes or object storage)
-- No in-memory session state (use Redis or database-backed sessions)
-- Database connections must use connection pooling with timeouts
-- All inter-service communication goes through environment variables
+```js
+const port = Number(process.env.PORT ?? 3000);
+app.listen(port, "0.0.0.0");
 ```
 
-## Environment Variables
-
-### NEVER Hardcode URLs
-
-```javascript
-// WRONG - breaks in production
-const API_URL = "http://localhost:3000/api";
-const DB_URL = "postgresql://user:pass@localhost:5432/db";
-
-// RIGHT - works everywhere
-const API_URL = process.env.API_URL || "http://localhost:3000/api";
-const DB_URL = process.env.DATABASE_URL;
+```python
+uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
 ```
 
-### Nexlayer-Specific Variable Patterns
+Dev servers (`vite dev`, `next dev`, `flask run`) often bind to localhost. Run the production server in the image.
 
-| Variable Context | Use | Example |
-|-----------------|-----|---------|
-| Server-to-server | `.pod` DNS | `DATABASE_URL: postgresql://user:pass@db.pod:5432/appdb` |
-| Browser-facing | `<% URL %>` | `NEXT_PUBLIC_API_URL: <% URL %>/api` |
-| OAuth callbacks | `<% URL %>` | `OAUTH_CALLBACK: <% URL %>/auth/callback` |
-| Webhooks (Stripe, etc.) | `<% URL %>` | `WEBHOOK_URL: <% URL %>/webhooks/stripe` |
+## 2. Read every setting from the environment
 
-## Bind to 0.0.0.0
+Settings come from the pod's `vars`. Nothing about the environment belongs in code.
+- **No localhost fallbacks.** `process.env.DATABASE_URL || "postgres://localhost/app"` hides a missing setting until a request fails. Exit at startup with a clear message instead:
 
-Containers MUST listen on all interfaces, not just localhost.
-
-```javascript
-// Node.js
-app.listen(process.env.PORT || 3000, '0.0.0.0');
-
-// Python (FastAPI/Uvicorn)
-// uvicorn main:app --host 0.0.0.0 --port 8000
-
-// Go
-http.ListenAndServe(":"+os.Getenv("PORT"), handler)
-```
-
-**In Dockerfile:**
-```dockerfile
-ENV HOST=0.0.0.0
-ENV PORT=3000
-EXPOSE 3000
-```
-
-## Health Check Endpoints
-
-Every service MUST expose a health endpoint. Nexlayer uses it to determine readiness.
-
-```javascript
-// Node.js / Express
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', uptime: process.uptime() });
-});
-
-// With dependency checks
-app.get('/health', async (req, res) => {
-  try {
-    await db.query('SELECT 1');
-    res.json({ status: 'ok', db: 'connected' });
-  } catch (err) {
-    res.status(503).json({ status: 'degraded', db: 'disconnected' });
+  ```js
+  for (const k of ["DATABASE_URL", "SESSION_SECRET"]) {
+    if (!process.env[k]) { console.error(`missing ${k}`); process.exit(1); }
   }
+  ```
+
+  The status reply then quotes `missing DATABASE_URL`, which names the fix.
+- **Other services** are `<name>.pod:<port>` in `vars`: `REDIS_URL: redis://cache.pod:6379`.
+- **The public URL** is `<% URL %>` in `vars`. Use it for OAuth callbacks, links in emails, webhooks you register.
+- **Browser code** calls the API with relative paths (`/api/...`). Build-time browser variables can't be changed after the build.
+
+## 3. Secrets through `${NAME}`
+
+Never put a secret in code, the Dockerfile or a committed `nexlayer.yaml`. Write `${NAME}` in the file and supply the value at deploy (Secrets in `SKILL.md`).
+
+```yaml
+- name: api
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  path: /api
+  servicePorts: [8080]
+  vars:
+    DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+    CORS_ORIGIN: <% URL %>
+```
+
+## 4. CORS from the public URL
+
+Frontend and API share one URL, so same-origin calls need no CORS at all. If something else must call the API from a browser, allow exactly the app's URL, not `*`:
+
+```js
+app.use(cors({ origin: process.env.CORS_ORIGIN, credentials: true }));
+```
+
+## 5. Log to stdout and stderr
+
+`nexlayer_get_deployment_logs` and the crash lines in the status reply read stdout and stderr. Write logs there, not to files. One line per event; JSON lines are easy to search. Print the reason before exiting on a fatal error.
+
+## 6. Shut down cleanly on SIGTERM
+
+On every update and restart the running copy gets `SIGTERM`. Stop taking new work, finish in-flight requests, close the database pool, exit.
+
+```js
+process.on("SIGTERM", () => {
+  server.close(() => pool.end().then(() => process.exit(0)));
 });
 ```
 
-```python
-# Python / FastAPI
-@app.get("/health")
-async def health():
-    return {"status": "ok"}
-```
+In a container the app must be the main process to receive the signal. Use the exec form `CMD ["node", "server.js"]`, not `npm start` behind a shell.
 
-## CORS Configuration
+## 7. A health route, for your own checks
 
-```javascript
-// WRONG - insecure wildcard
-app.use(cors({ origin: '*' }));
+Nexlayer never calls a health URL, so a running container can still be a broken app. So:
+- **Open the port only when the app can serve.** Connect to the database and load config first, then listen.
+- **Still add `/health` (or `/api/health`)** that checks the database. It's what you open after a deploy to prove the app works, since a 200 from `/` proves little for an API.
 
-// RIGHT - restrict to deployment URL
-app.use(cors({
-  origin: process.env.CORS_ORIGIN || process.env.PUBLIC_URL,
-  credentials: true,
-}));
-```
-
-In nexlayer.yaml:
-```yaml
-vars:
-  CORS_ORIGIN: <% URL %>
-```
-
-## Database Connections
-
-### Connection Pooling (Required)
-
-```javascript
-// Node.js with pg
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 20,                    // Pool size
-  idleTimeoutMillis: 30000,   // Close idle connections after 30s
-  connectionTimeoutMillis: 5000, // Fail fast if can't connect
+```js
+app.get("/api/health", async (_req, res) => {
+  try { await pool.query("select 1"); res.json({ ok: true }); }
+  catch { res.status(503).json({ ok: false }); }
 });
 ```
 
-```python
-# Python with SQLAlchemy
-engine = create_engine(
-    os.environ["DATABASE_URL"],
-    pool_size=20,
-    pool_timeout=30,
-    pool_recycle=1800,
-)
-```
+## 8. Keep app pods stateless
 
-### PostgreSQL Volume Mount (Critical)
+Any app pod can be replaced at any time, and with `replicas` above 1 there are several copies. Nothing on an app pod's disk or in its memory survives.
+- Data goes in a database pod (Postgres, MySQL, MongoDB) with a volume.
+- Sessions, caches, rate limits and locks go in Redis or the database, not in process memory.
+- Uploaded files go on a volume of a single-copy service, or in external object storage.
 
-```yaml
-# WRONG - data dir at mount root, PostgreSQL init fails
-vars:
-  PGDATA: /var/lib/postgresql/data
-volumes:
-  - name: data
-    size: 10Gi
-    mountPath: /var/lib/postgresql/data
+## 9. Database connections
 
-# RIGHT - data dir lives in pgdata subdirectory via PGDATA
-vars:
-  PGDATA: /var/lib/postgresql/data/pgdata
-volumes:
-  - name: data
-    size: 10Gi
-    mountPath: /var/lib/postgresql/data
-```
+- **One pool per process,** created at startup and reused. Never a new connection per request.
+- **Keep pools small.** Copies × pool size must stay under the database's connection limit (Postgres allows 100 by default). Ten per copy is a good start. To raise the limit: `command: "postgres -c max_connections=200"` on the Postgres pod.
+- **Retry the first connection.** Services start in no fixed order, so the database may come up after the app. Retry for a minute with a short backoff, then exit with the error.
 
-## Graceful Shutdown
+## 10. Migrations
 
-Handle SIGTERM to drain connections before container stops.
+Pick one:
+- **On start, idempotently.** Run the migration tool before the server listens (`prisma migrate deploy`, `alembic upgrade head`). These tools skip what's already applied. With several replicas, use a tool that takes a lock.
+- **As a job.** A v2 `job` pod from the same image runs to completion and exits. It needs no `path` and no `servicePorts`:
 
-```javascript
-// Node.js
-process.on('SIGTERM', async () => {
-  console.log('SIGTERM received, shutting down gracefully');
-  server.close(() => {
-    pool.end();
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(1), 10000); // Force exit after 10s
-});
-```
-
-```python
-# Python / FastAPI with signal handling
-import signal, sys
-
-def shutdown(sig, frame):
-    print("Shutting down gracefully...")
-    sys.exit(0)
-
-signal.signal(signal.SIGTERM, shutdown)
-```
-
-## Secrets vs Vars
-
-| Field | Use For | Example |
-|-------|---------|---------|
-| `vars` | Non-sensitive config | `NODE_ENV: production` |
-| `secrets` | Sensitive credentials | API keys, database passwords, JWT secrets |
-
-```yaml
-pods:
-  - name: api
+  ```yaml
+  - name: migrate
+    image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+    resourceType: job
+    command: "npm run migrate"     # a script in package.json; dev tools may be pruned from the image
     vars:
-      NODE_ENV: production
-      LOG_LEVEL: info
-    secrets:
-      - name: api-keys
-        data: |
-          STRIPE_SECRET_KEY=sk_live_...
-          JWT_SECRET=your-secret-here
-        mountPath: /run/secrets
-```
+      DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+  ```
 
-## Horizontally Scalable Design
+  The job starts alongside the database, so the migration tool must retry its connection too. Needs `version: 2.0` at the top of the file.
 
-### Stateless Services
-- No in-memory session storage (use Redis: `redis.pod:6379`)
-- No local file uploads (use object storage or volumes)
-- No in-process scheduled jobs (use a dedicated worker pod)
-
-### Idempotent Operations
-- API endpoints should be safe to retry
-- Use database transactions for multi-step operations
-- Use unique request IDs for deduplication
-
-### Shared State
-```yaml
-# Add Redis for shared state
-- name: redis
-  image: redis:7-alpine
-  servicePorts: [6379]
-  command: redis-server --appendonly yes
-  volumes:
-    - name: redis-data
-      size: 1Gi
-      mountPath: /data
-```
-
-Then in your app:
-```javascript
-// Session store
-const RedisStore = require('connect-redis').default;
-app.use(session({
-  store: new RedisStore({ url: process.env.REDIS_URL }),
-  secret: process.env.SESSION_SECRET,
-}));
-```
+Never run migrations from a service that only exists to hold a port open.

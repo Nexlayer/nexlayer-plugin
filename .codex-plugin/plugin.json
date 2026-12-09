@@ -1,6 +1,6 @@
 {
   "name": "nexlayer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Deploy any containerized application to Nexlayer and get a live URL. Bundles the Nexlayer MCP server with the official ship-it-nexlayer and debug-nexlayer skills.",
   "author": {
     "name": "Nexlayer",
@@ -21,7 +21,6 @@
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json",
   "interface": {
     "displayName": "Nexlayer",
     "shortDescription": "Ship containerized apps to a live URL",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "nexlayer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Deploy any containerized application to Nexlayer and get a live URL, from inside your agent. Bundles the Nexlayer MCP server with the official ship-it-nexlayer and debug-nexlayer skills.",
   "author": {
     "name": "Nexlayer",

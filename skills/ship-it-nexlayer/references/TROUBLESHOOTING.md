@@ -1,444 +1,199 @@
-# Troubleshooting Guide
+# Troubleshooting
 
-Common issues and solutions for Nexlayer deployments.
+Find the text you see, read the cause, apply the fix. Every entry starts from a real reply or a real symptom.
 
-## Launchfile Validation Errors
+After any fix: rebuild if code changed, validate, deploy, then open the URL. A fix isn't done until the URL works.
 
-### Invalid Application Name
+For anything that needs a look inside the running app (files, internal calls, the database), use the `debug-nexlayer` skill.
 
-**Error:** `Application name must match pattern ^[a-z][a-z0-9.-]{2,63}$`
+## Before the deploy
 
-**Cause:** Name contains invalid characters or format.
+### `Status: INVALID`
 
-**Solution:**
-```yaml
-# Wrong
-name: MyApp
-name: 1-app
-name: my_app
-name: ab
+`nexlayer_validate_yaml` found rule breaks. They're listed under `## Errors`; `## Warnings` are advice.
+- Fix every error as written, then validate again. Deploy only on `Status: VALID`.
+- If a message shows the URL placeholder without spaces, ignore that spelling. The only form that works is `<% URL %>`.
+- `VALID` isn't the whole check. The validator also misses: `command`/`entrypoint` written as a list, unknown fields (silently dropped), a database with no volume, and a public service whose first port isn't the one the app listens on. Check those yourself. It also accepts a `latest` tag, which builds reject.
 
-# Correct
-name: my-app
-name: myapp
-name: my-app.v2
+### `Invalid YAML` … `Cannot reference variable ${X} in <pod> vars: unknown`
+
+Nexlayer resolves `${X}` against the `vars` of every pod in the file. No pod defines `X`.
+- If `X` is a secret: the `yamlContent` you send must carry the real value in place of `${X}` (Secrets in `SKILL.md`). Keep `${X}` in the committed file.
+- If `X` is a plain setting another pod should share: define `X` in one pod's `vars`.
+- `${db:5432}`-style references are never resolved. Use `db.pod:5432`.
+
+### `Deployment Failed (HTTP 500)`
+
+Almost always a `command` or `entrypoint` written as a list.
+
+```yaml wrong
+- name: api
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  command: ["npm", "run", "start"]
 ```
 
-### Missing Path Field
-
-**Error:** `At least one pod must include the 'path' field`
-
-**Cause:** No pod has a web-facing route defined. (Does not apply when every pod is a `job`/`cronjob` — those run to completion, expose no service, and need no `path`.)
-
-**Solution:** Add `path: /` to your main web-facing pod:
-```yaml
-pods:
-  - name: web
-    image: nginx:latest
-    path: /          # Add this
-    servicePorts: [80]
-```
-
-### Invalid Image Format
-
-**Error:** `Image must include tag`
-
-**Cause:** Docker image doesn't include a version tag.
-
-**Solution:**
-```yaml
-# Wrong
-image: nginx
-image: postgres
-
-# Correct
-image: nginx:latest
-image: postgres:16
-image: node:20-alpine
-```
-
-### Invalid Port Number
-
-**Error:** `Port must be between 1 and 65535`
-
-**Solution:** Use valid port numbers:
-```yaml
-# Wrong
-servicePorts: [0]
-servicePorts: [70000]
-
-# Correct
-servicePorts: [80]
-servicePorts: [3000]
-servicePorts: [8080, 8443]
-```
-
-## Pod Communication Issues
-
-### Pod Can't Connect to Database
-
-**Symptom:** Connection refused or timeout errors.
-
-**Cause:** Using wrong hostname format.
-
-**Solution:** Use the `.pod` suffix for inter-pod communication:
-```yaml
-# Wrong
-DATABASE_URL: postgresql://user:pass@localhost:5432/db
-DATABASE_URL: postgresql://user:pass@postgres:5432/db
-
-# Correct
-DATABASE_URL: postgresql://user:pass@postgres.pod:5432/db
-```
-
-### Service Discovery Not Working
-
-**Symptom:** DNS resolution fails for pod names.
-
-**Cause:** Pod name doesn't match or typo in hostname.
-
-**Solution:** Ensure pod names match exactly:
-```yaml
-pods:
-  - name: api          # This name...
-    image: my-api:latest
-    servicePorts: [8000]
-
-  - name: frontend
-    image: my-frontend:latest
-    vars:
-      API_URL: http://api.pod:8000  # ...must match here
-```
-
-## Database Issues
-
-### PostgreSQL Won't Start
-
-**Symptom:** PostgreSQL container exits immediately or shows initialization errors.
-
-**Cause:** Volume mounted to `/var/lib/postgresql/data` without moving PGDATA into the `pgdata` subdirectory, so the data directory sits at the mount root next to `lost+found`.
-
-**Solution:**
-```yaml
-# Wrong - data dir at mount root, initialization fails
-vars:
-  PGDATA: /var/lib/postgresql/data
-volumes:
-  - name: postgres-data
-    size: 10Gi
-    mountPath: /var/lib/postgresql/data
-
-# Correct - data dir lives in pgdata subdirectory via PGDATA
-vars:
-  PGDATA: /var/lib/postgresql/data/pgdata
-volumes:
-  - name: postgres-data
-    size: 10Gi
-    mountPath: /var/lib/postgresql/data
-```
-
-**Why:** The platform creates a `lost+found` directory in mounted volumes, which conflicts with PostgreSQL's initialization that expects an empty data directory. Pointing PGDATA at the `pgdata` subdirectory keeps the data directory clear of `lost+found`.
-
-### Database Connection Pool Exhausted
-
-**Symptom:** "Too many connections" errors.
-
-**Solution:** Configure connection limits in your application:
-```yaml
-vars:
-  DATABASE_URL: postgresql://user:pass@db.pod:5432/mydb?pool_size=10
-```
-
-Or increase PostgreSQL max connections:
-```yaml
-- name: postgres
-  image: postgres:16
-  vars:
-    POSTGRES_MAX_CONNECTIONS: "200"
-```
-
-## Image Pull Issues
-
-### Image Pull Failed - Not Found
-
-**Symptom:** `ImagePullBackOff` or `ErrImagePull`
-
-**Causes:**
-1. Image tag doesn't exist
-2. Typo in image name
-3. Private image without credentials
-
-**Solutions:**
-
-1. Verify image exists:
-   ```bash
-   docker pull nginx:latest
-   ```
-
-2. Check spelling and tag:
-   ```yaml
-   # Verify these are correct
-   image: nginx:latest
-   image: postgres:16
-   ```
-
-3. For private images, add registry credentials:
-   ```yaml
-   registryLogin:
-     registry: ghcr.io
-     username: my-org
-     personalAccessToken: ghp_xxxx
-   pods:
-     - name: app
-       image: ghcr.io/my-org/my-app:latest
-   ```
-
-### Private Registry Authentication Failed
-
-**Symptom:** `unauthorized` or `authentication required`
-
-**Solution:** Verify credentials:
-```yaml
-registryLogin:
-  registry: ghcr.io               # Must match image registry
-  username: my-org                # Your org or username
-  personalAccessToken: ghp_xxxx   # Token with read:packages scope
-```
-
-For GitHub Container Registry, create a token with:
-- `read:packages` permission
-- Access to the specific repository
-
-## Volume Issues
-
-### Volume Mount Conflicts
-
-**Symptom:** Pod fails to start with mount conflict error.
-
-**Cause:** Multiple volumes or secrets using the same mountPath.
-
-**Solution:** Use unique paths:
-```yaml
-# Wrong - same mountPath
-volumes:
-  - name: data1
-    mountPath: /data
-  - name: data2
-    mountPath: /data
-
-# Correct - unique paths
-volumes:
-  - name: data1
-    mountPath: /data/primary
-  - name: data2
-    mountPath: /data/secondary
-```
-
-### Persistent Data Lost
-
-**Symptom:** Data disappears after redeployment.
-
-**Cause:** Volume not configured or wrong mountPath.
-
-**Solution:** Ensure volume is properly configured:
-```yaml
-volumes:
-  - name: my-data
-    size: 10Gi
-    mountPath: /app/data  # Must match where app writes
-```
-
-## Secrets Issues
-
-### Secret File Not Found
-
-**Symptom:** Application can't find secret file.
-
-**Cause:** Looking in wrong path.
-
-**Default path:** If `mountPath` not specified, secrets are at `/var/secrets/<name>/`
-
-**Solution:** Specify explicit mountPath:
-```yaml
-secrets:
-  - name: api-key
-    data: sk-xxxxx
-    fileName: api.key
-    mountPath: /var/secrets  # File will be at /var/secrets/api.key
-```
-
-### JSON/YAML Secret Corrupted
-
-**Symptom:** Secret file has wrong content or format.
-
-**Cause:** Not base64 encoding structured data.
-
-**Solution:** Base64 encode JSON/YAML:
-```bash
-# Encode your JSON
-echo '{"api_key": "sk-123"}' | base64
-# Result: eyJhcGlfa2V5IjogInNrLTEyMyJ9Cg==
-```
-
-```yaml
-secrets:
-  - name: credentials
-    data: eyJhcGlfa2V5IjogInNrLTEyMyJ9Cg==
-    fileName: credentials.json
-    mountPath: /var/secrets
-```
-
-## Network Issues
-
-### 404 Not Found on All Routes
-
-**Symptom:** All requests return 404.
-
-**Cause:** No pod has `path: /` defined.
-
-**Solution:** Add path to your main web pod:
-```yaml
-- name: frontend
-  image: my-app:latest
-  path: /              # Required for root routing
-  servicePorts: [3000]
-```
-
-### CORS Errors
-
-**Symptom:** Browser blocks requests with CORS errors.
-
-**Cause:** Backend not configured for correct origin.
-
-**Solution:** Use `<% URL %>` variable for dynamic origin:
 ```yaml
 - name: api
-  image: my-api:latest
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  servicePorts: [8080]
+  command: "npm run start"
+```
+
+If every `command`/`entrypoint` is already a string and the reply has no app error, it's a Nexlayer problem: wait two minutes, retry once with nothing changed. If it fails again, tell the user and send `nexlayer_feedback` with the reply.
+
+### `Deployment Not Allowed`
+
+The user's plan doesn't allow this deploy (for example, too many apps). The reply carries a link to the dashboard.
+- Tell the user what the reply says and pass on the link. `nexlayer_check_credits` shows their plan.
+- Never delete one of their apps to make room. Deleting loses its data.
+
+### `Cannot verify user identity. Please ensure you are authenticated.`
+
+The MCP session isn't signed in, or the sign-in expired. Ask the user to reconnect the Nexlayer MCP (reference `MCP-SETUP`). Don't look for tokens or keys elsewhere.
+
+## The build
+
+### `needs a signed-in session, not an API key`
+
+`nexlayer_remote_build` refuses API-key sessions. If `nexlayer` is installed, run `nexlayer build <folder>`. Otherwise ask the user to reconnect the MCP with a browser sign-in.
+
+### `## Build Failed`
+
+The reply has **Reason**, **Category** and **Suggestions**. Read all three.
+- Fix the Dockerfile or the code, commit, **push**, and build again with a new tag (the new git SHA). Tags are immutable.
+- Common reasons:
+  - A file the Dockerfile copies isn't in the repo (`COPY dist/`, `.env`, a lockfile). Build it inside the Dockerfile, or commit the file.
+  - `npm ci` without a committed `package-lock.json`. Commit the lockfile.
+  - The wrong folder in a monorepo. Pass `contextPath` and `dockerfile` for that service.
+  - Dev dependencies skipped before the build step. See reference `BUILD-AND-PUSH`.
+- `## Build In Progress` isn't a failure. Poll with `buildId` about every 30 s.
+
+## After the deploy
+
+### A crash, with error lines quoted in the status reply
+
+`nexlayer_check_deployment_status` quotes the last error lines of a crashing service. Read them, then:
+
+| Error line | Fix |
+|---|---|
+| `Cannot find module`, `ModuleNotFoundError`, `exec: not found` | The image is missing files or dependencies. Fix the Dockerfile, rebuild |
+| `EADDRINUSE`, or the app says it listens on `127.0.0.1` | Listen on `0.0.0.0`, on the first port in `servicePorts` |
+| `ECONNREFUSED 127.0.0.1` / `localhost` | Another service is addressed as localhost. Use `<name>.pod:<port>` in `vars` |
+| `ENOTFOUND <x>.pod` | No pod is named `<x>`, or the address is used in browser code |
+| A missing setting (`DATABASE_URL is not defined`) | Add it to that pod's `vars`, spelled the way the code reads it |
+
+For more output: `nexlayer_get_deployment_logs` with `pods: [{podName: "<pod>"}]`. It reads the copy running now, so right after a restart the crash may only be in the status answer.
+
+### `Update failed, previous version still serving`
+
+The new version never came up, so users still see the old one. Read the new version's logs and fix that error. The old version keeps serving while you do.
+
+If the user needs the old state back for sure, deploy the last `nexlayer.yaml` that worked.
+
+### `no_pods` or `pending` for more than a few minutes
+
+Nothing started. Call `nexlayer_get_deployment_events` with `environment`. It shows images that couldn't be pulled, services killed for running out of memory, and volumes that won't attach. Each has its own entry below.
+
+### `No environment found`
+
+The call lacks `environment`, or has the wrong one. Use the `**Environment:**` value from the deploy reply. Lost it? `nexlayer_list_projects` lists each app's environment.
+
+### The URL returns 502 or 504
+
+The request reached Nexlayer but the service didn't answer. In order of likelihood:
+- The app crashed or is restarting: status and logs.
+- The first port in `servicePorts` isn't the port the app listens on.
+- The app listens on `localhost`/`127.0.0.1` instead of `0.0.0.0`.
+- One request takes too long (a slow start or a long query).
+
+Test the service from inside with `nexlayer_debug_proxy_http` (`http://<app>-<pod>-service:<port>/`). It answers there but not on the URL: the port. It doesn't answer there either: the app.
+
+### The URL returns 503 "starting"
+
+Normal for up to a minute after a deploy. Wait and open it again. Still 503 after two minutes: check status and logs, the app is probably crashing.
+
+### 404 on a route you expected
+
+- The route isn't covered by any pod's `path`, or two pods claim it. Exactly one pod has `path: /`; others use prefixes like `/api`.
+- To tell routing from the app: call the route on the service directly with `nexlayer_debug_proxy_http` (`http://<app>-<pod>-service:<port>/api/items`). If it answers there, the `path` in `nexlayer.yaml` is wrong. If not, the app's own routes are.
+
+### The app is up but a setting is empty
+
+- The values sit under `env:` or `environment:`. Those fields don't exist and are dropped without a warning. Use `vars:`.
+- `vars` written as a list of `name`/`value`. It's a map: `KEY: value`.
+- The name in `vars` differs from the one the code reads.
+- Fields like `resources` or `replicas` with no `version: 2.0` are dropped the same way.
+
+### Browser calls fail (CORS errors, calls to `*.pod`, calls to localhost)
+
+- `NEXT_PUBLIC_*`, `VITE_*` and `REACT_APP_*` are baked in when the image is built. A value set in `vars` never reaches a bundle that's already built.
+- All services share one URL, so call the API from browser code with a relative path: `fetch("/api/items")`. That needs no build-time variable at all.
+- If the bundle must have a value, set it in the Dockerfile before the build step (`ENV VITE_API_BASE=/api`) and rebuild. Never `.pod` addresses or secrets.
+- For the API's CORS setting use `CORS_ORIGIN: <% URL %>`.
+
+### `<% URL %>` shows up literally in the app
+
+- It's spelled wrong. Only `<% URL %>` and `<% DOMAIN %>`, with one space inside each bracket, are replaced.
+- It's used twice in one value. Only the first is replaced.
+- It's in a build-time browser variable. Those are fixed at build; see above.
+
+### The database is empty after a restart or redeploy
+
+The data lived inside the container. The database needs all of: `version: 2.0`, `resourceType: statefulset`, a volume, `replicas: 1`. For Postgres, mount at `/var/lib/postgresql/data` and set `PGDATA` inside it:
+
+```yaml
+- name: db
+  image: postgres:16.4
+  resourceType: statefulset
+  replicas: 1
+  servicePorts: [5432]
   vars:
-    CORS_ORIGIN: <% URL %>
-    ALLOWED_ORIGINS: <% URL %>
+    POSTGRES_PASSWORD: ${DB_PASSWORD}
+    PGDATA: /var/lib/postgresql/data/pgdata
+  volumes:
+    - name: pgdata
+      size: 5Gi
+      mountPath: /var/lib/postgresql/data
 ```
 
-### Health Check Failures
+Data lost before the volume existed can't be brought back.
 
-**Symptom:** Pod repeatedly restarts or shows unhealthy.
+### `password authentication failed` after a redeploy
 
-**Cause:** Application not responding on expected port.
+A new database password was generated and sent. The database kept the one it started with.
+- Send the original value. It should be in the repo's gitignored `.env`.
+- If it's gone: ask the user, then open a shell on the database with `nexlayer_debug_shell_open` and set the password to a new value (`psql -U app -c "ALTER USER app PASSWORD '…'"`). Save that value in `.env` and deploy with it.
 
-**Solutions:**
+### Killed for running out of memory
 
-1. Ensure app binds to `0.0.0.0`, not `localhost`:
-   ```yaml
-   vars:
-     HOST: 0.0.0.0
-     PORT: "8000"
-   ```
+Events report the service was killed for using too much memory, or it restarts under load with no error. Give it more:
 
-2. Verify servicePorts match application:
-   ```yaml
-   servicePorts: [8000]  # Must match app's listening port
-   ```
-
-## Resource Issues
-
-### Out of Memory
-
-**Symptom:** Pod killed with OOMKilled status.
-
-**Solution:** Increase memory limits in application or optimize usage:
 ```yaml
-vars:
-  NODE_OPTIONS: --max-old-space-size=512
-  JAVA_OPTS: -Xmx512m
+- name: api
+  image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
+  path: /api
+  servicePorts: [8080]
+  resources:
+    requests:
+      memory: 512Mi
+    limits:
+      memory: 2Gi
 ```
 
-### Slow Startup
+`resources` needs `version: 2.0` at the top of the file. Also check the app isn't loading a whole dataset into memory.
 
-**Symptom:** Pod takes very long to become ready.
+### Image can't be pulled
 
-**Cause:** Large images or slow initialization.
+- The reference is mistyped, or the tag doesn't exist. Copy the exact `**Image:**` line from `## Build Complete`.
+- A private image from another registry: set `application.registryLogin` and write the image as `<% REGISTRY %>/<path>:<tag>` (reference `LAUNCHFILE-SCHEMA`). Fill the token into the `yamlContent` you send, never the committed file.
+- The image only exists for ARM. Every image must be `linux/amd64`.
 
-**Solutions:**
+## Tool replies
 
-1. Use smaller base images:
-   ```yaml
-   # Instead of full image
-   image: node:20
+### `Full output cached … (ref: ref-…)`
 
-   # Use slim/alpine
-   image: node:20-alpine
-   ```
+The answer was too long for one reply. Read the rest with `nexlayer_fetch_result` and the `ref`, within 30 minutes. It can search and page through it. In the debug tools, use `nexlayer_debug_fetch_result`.
 
-2. For ML models, pre-download during build, not runtime.
+### `Nexlayer's deployment skills didn't load on the server`
 
-## Deployment Issues
-
-### Deployment URL Not Working
-
-**Symptom:** Deployment URL no longer works.
-
-**Solution:** Redeploy your application. For custom domain deployments, add `url` field:
-```yaml
-application:
-  name: my-app
-  url: app.example.com  # Uses your custom domain
-  pods: [...]
-```
-
-### Custom Domain Not Working
-
-**Symptom:** Custom domain doesn't resolve.
-
-**Solutions:**
-
-1. Verify DNS is configured:
-   - Add CNAME record pointing to Nexlayer
-   - Allow DNS propagation (up to 48 hours)
-
-2. Ensure domain format is valid:
-   ```yaml
-   # Correct
-   url: app.example.com
-   url: api.mysite.io
-
-   # Wrong
-   url: https://app.example.com  # No protocol
-   url: example.com/app          # No paths
-   ```
-
-## Debugging Tips
-
-### View Deployment Logs
-
-Using MCP:
-```
-Show me the logs from my Nexlayer deployment
-```
-
-### Check Pod Status
-
-Using MCP:
-```
-What's the status of my pods on Nexlayer?
-```
-
-### Validate Launchfile Locally
-
-Before deploying, check YAML syntax:
-```bash
-# Using yq
-yq eval nexlayer.yaml
-
-# Using Python
-python -c "import yaml; yaml.safe_load(open('nexlayer.yaml'))"
-```
-
-### Test Image Locally
-
-```bash
-# Test if image runs
-docker run --rm -p 3000:3000 my-image:latest
-
-# Check if it's accessible
-curl http://localhost:3000
-```
+A Nexlayer-side problem. The deploy, validate, schema, status and log tools refuse until it's fixed. Tell the user, and retry in a few minutes.
