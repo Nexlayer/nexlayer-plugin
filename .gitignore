@@ -1,0 +1,16 @@
+.DS_Store
+*.log
+__pycache__/
+
+# never commit credentials — this repo is public
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+
+# Local project memory — maintainer notes, not published
+CLAUDE.md

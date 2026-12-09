@@ -1,0 +1,416 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Nexlayer YAML Schema",
+  "description": "Schema for nexlayer.yaml, the one file that tells Nexlayer what to run. Only the fields listed here exist; any other field (env, ports, environment, depends_on) is silently ignored. Check every file with nexlayer_validate_yaml before nexlayer_deploy.",
+  "type": "object",
+  "required": ["application"],
+  "additionalProperties": false,
+  "properties": {
+    "application": {
+      "type": "object",
+      "description": "The app: its name, optional custom domain, optional private-registry login, and its services (pods).",
+      "required": ["name", "pods"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": ["number", "string"],
+          "description": "Set to 2.0 to use resourceType, replicas, resources, subdomain and schedule. Without version: 2.0 those fields are silently ignored: no error, they just don't apply. Any app with a database needs version: 2.0, because a database needs resourceType: statefulset.",
+          "examples": [2.0, "2.0"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Application name: starts with a lowercase letter, then lowercase letters, digits, hyphens or dots, 3-64 characters in all. Deploying under the name of an existing app updates that app in place and replaces what it runs. For a new app, check nexlayer_list_projects and pick a name that isn't taken (the repo or folder name).",
+          "pattern": "^[a-z][a-z0-9.-]{2,63}$",
+          "examples": ["shop", "notes-api", "rag-demo"]
+        },
+        "url": {
+          "type": ["string", "null"],
+          "description": "A custom domain the user owns, as a bare host with no https://. Omit it and Nexlayer gives the app its own URL, which stays the same across updates. Set it only after the domain is verified: nexlayer_check_domain_configuration, then nexlayer_add_domain_to_profile (returns nameservers), the user sets those nameservers at their registrar, then nexlayer_verify_name_servers_configuration.",
+          "pattern": "^((?!-)[A-Za-z0-9-]{1,63}(?<!-)\\.)+[A-Za-z]{2,6}$",
+          "examples": ["app.example.com", "www.example.com"]
+        },
+        "registryLogin": {
+          "type": "object",
+          "description": "Credentials to pull private images from another registry. Not needed for images built by nexlayer_remote_build (registry.nexlayer.io/...) or for public images.",
+          "required": ["registry", "username", "personalAccessToken"],
+          "additionalProperties": false,
+          "properties": {
+            "registry": {
+              "type": "string",
+              "description": "Registry hostname. It must match the host at the start of the private images.",
+              "examples": ["ghcr.io", "registry.gitlab.com"]
+            },
+            "username": {
+              "type": "string",
+              "description": "Registry username or organization that owns the images.",
+              "examples": ["acme"]
+            },
+            "personalAccessToken": {
+              "type": "string",
+              "description": "A read-only (pull) token. It is a secret: the committed file holds ${NAME}, and the real value is filled in only in the yamlContent sent to nexlayer_deploy, never written to disk.",
+              "examples": ["${REGISTRY_TOKEN}"]
+            }
+          }
+        },
+        "pods": {
+          "type": "array",
+          "description": "The services that make up the app. Exactly one pod has path: /. Every app needs at least one pod with a path, unless every pod is a job or cronjob.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "image"],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "$comment": "servicePorts is required unless the pod runs to completion (job/cronjob).",
+                "if": {
+                  "properties": { "resourceType": { "enum": ["job", "cronjob"] } },
+                  "required": ["resourceType"]
+                },
+                "then": {},
+                "else": { "required": ["servicePorts"] }
+              },
+              {
+                "$comment": "a cronjob must declare a schedule.",
+                "if": {
+                  "properties": { "resourceType": { "const": "cronjob" } },
+                  "required": ["resourceType"]
+                },
+                "then": { "required": ["schedule"] }
+              }
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Service name, unique in the app: starts with a lowercase letter, then lowercase letters, digits or hyphens, 2-64 characters in all. Other services reach it at <name>.pod:<port> from their vars.",
+                "pattern": "^[a-z][a-z0-9-]{1,63}$",
+                "examples": ["web", "api", "db", "redis", "worker", "migrate"]
+              },
+              "image": {
+                "type": "string",
+                "description": "The image to run, with an immutable tag. For the user's own code, copy the exact **Image:** reference from nexlayer_remote_build's Build Complete reply (registry.nexlayer.io/<user>/<repo>:<git-sha>). For public images, pin a version (postgres:16.4). Never :latest: builds reject it. Images are linux/amd64 only. Private images from another registry also need registryLogin.",
+                "pattern": "^([a-zA-Z0-9\\-_.]+(?:[/:][a-zA-Z0-9\\-_.]+)*)\\:([a-zA-Z0-9][a-zA-Z0-9._-]*)$|^<% REGISTRY %>\\/([a-zA-Z0-9.-\\/]+)(:[a-zA-Z0-9.-]+)?$",
+                "examples": [
+                  "registry.nexlayer.io/user_01example/shop-web:3f2a91c",
+                  "registry.nexlayer.io/user_01example/shop-api:v1.2.0",
+                  "postgres:16.4",
+                  "redis:7.4-alpine",
+                  "node:20.18-alpine",
+                  "python:3.12.7-slim",
+                  "<% REGISTRY %>/acme/api:v1.2.0"
+                ]
+              },
+              "path": {
+                "type": ["string", "null"],
+                "description": "Public route for this service; starts with /. Exactly one pod has path: /, and other public services use a prefix such as /api. Databases, caches, workers, jobs and cronjobs have no path: a pod without a path is reachable only from other pods.",
+                "pattern": "^/.*",
+                "examples": ["/", "/api", "/admin"]
+              },
+              "subdomain": {
+                "type": ["string", "null"],
+                "description": "Serves this pod at <subdomain>.<application.url>. Needs application.url (a verified custom domain) and version: 2.0; without version 2.0 it is silently ignored. One DNS label or a dotted name; each label 1-63 letters, digits or hyphens, not starting or ending with a hyphen.",
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$",
+                "examples": ["api", "admin", "docs.v2"]
+              },
+              "servicePorts": {
+                "type": "array",
+                "description": "The ports this service listens on, as a list of integers. Required unless resourceType is job or cronjob. On a pod with a path, the FIRST port is the one Nexlayer sends public traffic to and checks to decide the service is up, so it must be the port the app really listens on. The app must listen on 0.0.0.0, not localhost. Other services reach any listed port at <name>.pod:<port>.",
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "Port number, 1-65535."
+                },
+                "examples": [[3000], [8080], [5432], [6379], [11434], [8080, 9090]]
+              },
+              "vars": {
+                "type": "object",
+                "description": "Environment variables as a map (KEY: value), never a list of name/value entries. Service to service: <name>.pod:<port>, never localhost. The public URL: <% URL %>, spelled exactly with the spaces, becomes https://<app-host> (only the first one in a value is replaced). The bare host: <% DOMAIN %>, for cookie domains and allowlists. Secrets: write ${NAME}, never the literal value; Nexlayer looks NAME up in the vars of every pod in the file and refuses the deploy if none defines it, so fill real values into the yamlContent sent to nexlayer_deploy. NEXT_PUBLIC_*, VITE_* and REACT_APP_* are fixed when the image is built, so a value here never reaches a built bundle: browser code calls the API with a relative path (/api), and those vars never hold .pod addresses or secrets.",
+                "additionalProperties": true,
+                "examples": [
+                  {
+                    "NODE_ENV": "production",
+                    "PORT": "3000",
+                    "DATABASE_URL": "postgresql://app:${DB_PASSWORD}@db.pod:5432/app",
+                    "REDIS_URL": "redis://redis.pod:6379",
+                    "APP_URL": "<% URL %>",
+                    "CORS_ORIGIN": "<% URL %>",
+                    "COOKIE_DOMAIN": "<% DOMAIN %>",
+                    "STRIPE_SECRET_KEY": "${STRIPE_SECRET_KEY}"
+                  }
+                ]
+              },
+              "volumes": {
+                "type": "array",
+                "description": "Storage that keeps its data across restarts and updates. A database, or any service that keeps data on disk, needs a volume plus resourceType: statefulset and version: 2.0. Without a volume its data is lost on every restart.",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "size", "mountPath"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Volume name, unique in the pod: lowercase letters, digits or hyphens, starting with a letter.",
+                      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+                      "examples": ["pgdata", "data", "uploads", "models"]
+                    },
+                    "size": {
+                      "type": "string",
+                      "description": "Size in Mi or Gi only: 512Mi, 10Gi. Never 10GB or 10G.",
+                      "pattern": "^[0-9]+(Mi|Gi)$",
+                      "examples": ["512Mi", "1Gi", "5Gi", "20Gi"]
+                    },
+                    "mountPath": {
+                      "type": "string",
+                      "description": "Absolute directory where the volume appears in the container, used once per pod. Postgres: mount at /var/lib/postgresql/data and set vars PGDATA: /var/lib/postgresql/data/pgdata so the data lives in a subdirectory of the volume. Don't mount Postgres at /var/lib/postgresql.",
+                      "pattern": "^/.*",
+                      "examples": [
+                        "/var/lib/postgresql/data",
+                        "/data",
+                        "/app/uploads",
+                        "/qdrant/storage",
+                        "/root/.ollama"
+                      ]
+                    }
+                  }
+                }
+              },
+              "secrets": {
+                "type": "array",
+                "description": "Files mounted into the container, for apps that read a credential from a file (a service-account JSON, a TLS key). They are not environment variables: for a secret in an environment variable, write ${NAME} in vars instead. Each entry needs name, data, mountPath and fileName; the app reads <mountPath>/<fileName>.",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "data", "fileName"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Secret name, unique in the pod: lowercase letters, digits or hyphens, starting with a letter.",
+                      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+                      "examples": ["service-account", "tls-key"]
+                    },
+                    "data": {
+                      "type": "string",
+                      "description": "The file's contents. Never commit the real value: the committed file holds ${NAME}, and the value is filled in only in the yamlContent sent to nexlayer_deploy.",
+                      "examples": ["${SERVICE_ACCOUNT_JSON}"]
+                    },
+                    "mountPath": {
+                      "type": "string",
+                      "description": "Absolute directory the file appears in. Always set it. Never /run or anything under it, and never a directory a volume already uses.",
+                      "pattern": "^/.*",
+                      "examples": ["/var/secrets", "/etc/app"]
+                    },
+                    "fileName": {
+                      "type": "string",
+                      "description": "Name of the file inside mountPath.",
+                      "examples": ["service-account.json", "tls.key"]
+                    }
+                  }
+                }
+              },
+              "entrypoint": {
+                "type": "string",
+                "description": "One string, never a list. Replaces the image's own ENTRYPOINT: use it to run a different program. For a full shell line, set entrypoint: sh with command: -c \"<line>\" (double quotes inside; single quotes are passed literally and break the line). Most images need neither entrypoint nor command.",
+                "examples": ["sh", "node server.js", "/app/start.sh"]
+              },
+              "command": {
+                "type": "string",
+                "description": "One string, never a list: a list makes the deploy fail with HTTP 500. It is passed as arguments to the image's ENTRYPOINT, replacing the image's default arguments. That runs as a full command on images with no ENTRYPOINT (node, python) and on images whose entrypoint script runs its arguments (postgres -c max_connections=200). On an image whose ENTRYPOINT is the program itself, such as ollama/ollama, leave command out: command: ollama serve would run ollama ollama serve.",
+                "examples": [
+                  "npm start",
+                  "uvicorn main:app --host 0.0.0.0 --port 8000",
+                  "postgres -c max_connections=200",
+                  "redis-server --appendonly yes",
+                  "-c \"npm run migrate && npm start\""
+                ]
+              },
+              "useGPU": {
+                "type": "boolean",
+                "description": "Asks for a GPU for this pod. Use it only if the user's plan includes GPUs; check nexlayer_list_models first. Otherwise leave it out.",
+                "examples": [true]
+              },
+              "resourceType": {
+                "type": "string",
+                "description": "How the service runs. Needs application.version: 2.0; without it this field is silently ignored and the pod runs as a deployment. 'deployment' (default): a stateless service; copies are interchangeable and may be replaced at any time. 'statefulset': databases, queues and anything that keeps data on a volume; it keeps the same identity and the same volume across restarts. Use it with a volume and replicas: 1. 'job': runs once to completion and is not restarted after it succeeds (migrations, seeding); needs no servicePorts and no path. 'cronjob': runs to completion on a schedule (requires schedule); needs no servicePorts and no path. 'daemonset': not needed for apps; don't use it unless the user asks for it.",
+                "enum": ["deployment", "statefulset", "daemonset", "job", "cronjob"],
+                "default": "deployment",
+                "examples": ["deployment", "statefulset", "job", "cronjob"]
+              },
+              "schedule": {
+                "type": "string",
+                "description": "When a cronjob runs. Needs version: 2.0. Required when resourceType is cronjob, ignored otherwise. A 5-field cron expression (minute hour day-of-month month day-of-week: '0 3 * * *' is 03:00 daily, '*/5 * * * *' every 5 minutes, '0 9 * * 1-5' weekdays at 09:00) or a macro: @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly. Quote it in YAML.",
+                "examples": ["0 3 * * *", "*/5 * * * *", "0 9 * * 1-5", "@daily", "@hourly"]
+              },
+              "replicas": {
+                "type": "integer",
+                "description": "How many copies of this service run; default 1. Needs version: 2.0, otherwise silently ignored. Traffic is spread across the copies. Use more than 1 only for stateless services (no sessions in memory, no files on local disk). Databases and queues stay at 1.",
+                "minimum": 1,
+                "examples": [1, 2, 3]
+              },
+              "resources": {
+                "type": "object",
+                "description": "CPU and memory for this service. Needs version: 2.0, otherwise silently ignored. Units: cpu 500m (half a core), 1 or 2; memory 512Mi or 1Gi. requests is what the service is always guaranteed; limits is the cap. CPU use above the limit is slowed down; a service that goes over its memory limit runs out of memory and is restarted. Keep each limit at or above its request. Omit the field to use Nexlayer's defaults.",
+                "additionalProperties": false,
+                "properties": {
+                  "requests": {
+                    "type": "object",
+                    "description": "What the service is always guaranteed.",
+                    "additionalProperties": false,
+                    "properties": {
+                      "cpu": {
+                        "type": "string",
+                        "description": "CPU in cores ('1', '2') or thousandths of a core ('500m' = half a core).",
+                        "pattern": "^([0-9]+m|([0-9]+(\\.[0-9]+)?))$",
+                        "examples": ["250m", "500m", "1"]
+                      },
+                      "memory": {
+                        "type": "string",
+                        "description": "Memory, usually in Mi or Gi ('512Mi', '1Gi').",
+                        "pattern": "^[0-9]+(\\.[0-9]+)?(Ei|Pi|Ti|Gi|Mi|Ki|E|P|T|G|M|K)?$",
+                        "examples": ["256Mi", "512Mi", "1Gi"]
+                      }
+                    }
+                  },
+                  "limits": {
+                    "type": "object",
+                    "description": "The cap. CPU above it is slowed down; memory above it means the service runs out of memory and is restarted.",
+                    "additionalProperties": false,
+                    "properties": {
+                      "cpu": {
+                        "type": "string",
+                        "description": "CPU cap in cores ('1', '2') or thousandths of a core ('500m'). At least requests.cpu.",
+                        "pattern": "^([0-9]+m|([0-9]+(\\.[0-9]+)?))$",
+                        "examples": ["500m", "1", "2"]
+                      },
+                      "memory": {
+                        "type": "string",
+                        "description": "Memory cap, usually in Mi or Gi. At least requests.memory.",
+                        "pattern": "^[0-9]+(\\.[0-9]+)?(Ei|Pi|Ti|Gi|Mi|Ki|E|P|T|G|M|K)?$",
+                        "examples": ["512Mi", "1Gi", "2Gi"]
+                      }
+                    }
+                  }
+                },
+                "examples": [
+                  {
+                    "requests": {"cpu": "500m", "memory": "512Mi"},
+                    "limits": {"cpu": "1", "memory": "1Gi"}
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "application": {
+        "name": "simple-web",
+        "pods": [
+          {
+            "name": "web",
+            "image": "registry.nexlayer.io/user_01example/simple-web:3f2a91c",
+            "path": "/",
+            "servicePorts": [3000]
+          }
+        ]
+      }
+    },
+    {
+      "application": {
+        "name": "shop",
+        "version": 2.0,
+        "pods": [
+          {
+            "name": "web",
+            "image": "registry.nexlayer.io/user_01example/shop-web:3f2a91c",
+            "path": "/",
+            "servicePorts": [3000],
+            "vars": {
+              "APP_URL": "<% URL %>"
+            }
+          },
+          {
+            "name": "api",
+            "image": "registry.nexlayer.io/user_01example/shop-api:3f2a91c",
+            "path": "/api",
+            "servicePorts": [8080],
+            "vars": {
+              "DATABASE_URL": "postgresql://app:${DB_PASSWORD}@db.pod:5432/app",
+              "CORS_ORIGIN": "<% URL %>"
+            }
+          },
+          {
+            "name": "db",
+            "image": "postgres:16.4",
+            "resourceType": "statefulset",
+            "replicas": 1,
+            "servicePorts": [5432],
+            "vars": {
+              "POSTGRES_USER": "app",
+              "POSTGRES_DB": "app",
+              "POSTGRES_PASSWORD": "${DB_PASSWORD}",
+              "PGDATA": "/var/lib/postgresql/data/pgdata"
+            },
+            "volumes": [
+              {
+                "name": "pgdata",
+                "size": "5Gi",
+                "mountPath": "/var/lib/postgresql/data"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "application": {
+        "name": "rag-demo",
+        "version": 2.0,
+        "pods": [
+          {
+            "name": "app",
+            "image": "registry.nexlayer.io/user_01example/rag-demo:9c4e7b2",
+            "path": "/",
+            "servicePorts": [8000],
+            "vars": {
+              "OLLAMA_URL": "http://ollama.pod:11434",
+              "QDRANT_URL": "http://qdrant.pod:6333"
+            }
+          },
+          {
+            "name": "ollama",
+            "image": "ollama/ollama:0.9.0",
+            "resourceType": "statefulset",
+            "replicas": 1,
+            "servicePorts": [11434],
+            "volumes": [
+              {
+                "name": "models",
+                "size": "50Gi",
+                "mountPath": "/root/.ollama"
+              }
+            ]
+          },
+          {
+            "name": "qdrant",
+            "image": "qdrant/qdrant:v1.13.4",
+            "resourceType": "statefulset",
+            "replicas": 1,
+            "servicePorts": [6333],
+            "volumes": [
+              {
+                "name": "storage",
+                "size": "10Gi",
+                "mountPath": "/qdrant/storage"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

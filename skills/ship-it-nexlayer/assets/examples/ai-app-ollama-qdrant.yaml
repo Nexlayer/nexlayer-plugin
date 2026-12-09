@@ -1,0 +1,30 @@
+# AI app: web app + Ollama model server + Qdrant vector database.
+# Use when the app runs its own open model and searches its own documents.
+application:
+  name: docs-chat
+  version: 2.0                      # needed for resourceType
+  pods:
+    - name: web
+      image: registry.nexlayer.io/user_01example/docs-chat:3f2a91c
+      path: /
+      servicePorts: [3000]
+      vars:
+        OLLAMA_URL: http://model.pod:11434
+        OLLAMA_MODEL: llama3.2:3b   # the app pulls it on start (POST /api/pull); it stays on the volume
+        QDRANT_URL: http://vectors.pod:6333
+    - name: model
+      image: ollama/ollama:0.9.0
+      resourceType: statefulset
+      servicePorts: [11434]         # no command: the image already runs "ollama serve"
+      volumes:
+        - name: models
+          size: 20Gi
+          mountPath: /root/.ollama
+    - name: vectors
+      image: qdrant/qdrant:v1.13.4
+      resourceType: statefulset
+      servicePorts: [6333]
+      volumes:
+        - name: qdrant-data
+          size: 5Gi
+          mountPath: /qdrant/storage

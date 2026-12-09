@@ -1,0 +1,28 @@
+{
+  "name": "nexlayer",
+  "displayName": "Nexlayer",
+  "icon": "./.claude-plugin/icon.png",
+  "version": "1.2.0",
+  "description": "Deploy any containerized application to Nexlayer and get a live URL. Includes the Nexlayer MCP server plus the official ship-it-nexlayer and debug-nexlayer skills.",
+  "author": {
+    "name": "Nexlayer",
+    "email": "support@nexlayer.com",
+    "url": "https://nexlayer.com"
+  },
+  "homepage": "https://nexlayer.com",
+  "documentationUrl": "https://nexlayer.com/docs",
+  "supportUrl": "https://nexlayer.com/contact",
+  "repository": "https://github.com/Nexlayer/nexlayer-plugin",
+  "license": "Apache-2.0",
+  "privacyPolicyUrl": "https://nexlayer.com/legal/privacy",
+  "termsOfServiceUrl": "https://nexlayer.com/legal/terms",
+  "keywords": [
+    "deploy",
+    "cloud",
+    "hosting",
+    "containers",
+    "ai",
+    "mcp",
+    "infrastructure"
+  ]
+}
