@@ -161,8 +161,8 @@ Data lost before the volume existed can't be brought back.
 ### `password authentication failed` after a redeploy
 
 A new database password was generated and sent. The database kept the one it started with.
-- Send the original value. It should be in the repo's gitignored `.env`.
-- If it's gone: ask the user, then open a shell on the database with `nexlayer_debug_shell_open` and set the password to a new value (`psql -U app -c "ALTER USER app PASSWORD '…'"`). Save that value in `.env` and deploy with it.
+- Send the original value. Read it from the running database: open a shell on the db pod with `nexlayer_debug_shell_open` and read `POSTGRES_PASSWORD` from its environment.
+- If the database was set up with a different value: ask the user, then in that shell set the password to a new value (`psql -U app -c "ALTER USER app PASSWORD '…'"`) and deploy with it.
 
 ### Killed for running out of memory
 

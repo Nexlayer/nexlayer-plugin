@@ -145,7 +145,7 @@ Right: no variable at all. Every service shares one URL, so browser code calls t
         STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
 ```
 
-**Why:** the committed file only names secrets. Fill in values at deploy: the CLI uses `nexlayer vault set NAME`; with the MCP only, put values into the `yamlContent` you send and never write that copy to disk. Generate internal passwords once and keep them in the gitignored `.env`: a database keeps the password it started with. Never ask the user to paste a key into the chat.
+**Why:** the committed file only names secrets. Fill in values at deploy: the CLI uses `nexlayer vault set NAME`; with the MCP only, put values into the `yamlContent` you send and never write that copy to disk. Generate an internal password once and send the same value every time: a database keeps the password it started with. On a later deploy, read it back from the running database, never from the user's machine. Never ask the user to paste a key into the chat.
 
 ## 10. `:latest`
 
