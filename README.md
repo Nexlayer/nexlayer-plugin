@@ -81,7 +81,12 @@ The plugin itself sends nothing anywhere. It has no hooks, scripts or local serv
 - **Status, logs and debugging:** the app and environment names, and the commands, files or queries your agent runs against your own app.
 - **Account tools:** plan, credit, domain and API-key requests, when your agent calls them.
 
-Nothing else on your machine is read or sent. Privacy policy: [nexlayer.com/legal/privacy](https://nexlayer.com/legal/privacy).
+Nothing else on your machine is read or sent.
+
+- Privacy policy: [nexlayer.com/legal/privacy](https://nexlayer.com/legal/privacy)
+- Terms of service: [nexlayer.com/legal/terms](https://nexlayer.com/legal/terms)
+- Docs: [nexlayer.com/docs](https://nexlayer.com/docs)
+- Support: [nexlayer.com/contact](https://nexlayer.com/contact) or support@nexlayer.com
 
 ## Where the skills come from
 

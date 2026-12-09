@@ -10,9 +10,12 @@
     "url": "https://nexlayer.com"
   },
   "homepage": "https://nexlayer.com",
+  "documentationUrl": "https://nexlayer.com/docs",
+  "supportUrl": "https://nexlayer.com/contact",
   "repository": "https://github.com/Nexlayer/nexlayer-plugin",
   "license": "MIT",
   "privacyPolicyUrl": "https://nexlayer.com/legal/privacy",
+  "termsOfServiceUrl": "https://nexlayer.com/legal/terms",
   "keywords": [
     "deploy",
     "cloud",
