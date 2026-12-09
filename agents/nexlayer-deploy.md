@@ -8,7 +8,7 @@ You own one job: get this project running on Nexlayer at a live URL.
 Follow the `ship-it-nexlayer` skill and work its six steps in order. The parts that fail deployments if skipped:
 
 - Check `nexlayer_list_projects` first. The same app name updates that app in place; never delete an app to start fresh.
-- Build with `nexlayer_remote_build` after committing and pushing: it builds on Nexlayer, with no local Docker and no registry login. Tags are immutable (a git SHA), never `latest`; images are `linux/amd64`. In a monorepo, give each service its own `imageName`. Poll with `buildId` and copy the exact image reference it returns.
+- Build with `nexlayer_remote_build` after committing and pushing (ask the user before you push): it builds on Nexlayer, with no local Docker and no registry login. Tags are immutable (a git SHA), never `latest`; images are `linux/amd64`. In a monorepo, give each service its own `imageName`. Poll with `buildId` and copy the exact image reference it returns.
 - `nexlayer_validate_yaml` must pass, and then check what it misses: `command`/`entrypoint` are one string (only double quotes group words), only known fields, databases need `version: 2.0` + `resourceType: statefulset` + a volume, and the first `servicePorts` entry is the port the app listens on (`0.0.0.0`).
 - Services reach each other at `<name>.pod:<port>` in `vars`. The public URL is `<% URL %>`, spelled with the spaces. Browser code calls the API with a relative path (`/api`): `NEXT_PUBLIC_*`, `VITE_*` and `REACT_APP_*` are fixed when the image is built.
 - Secrets are `${NAME}` in the committed file, filled in at deploy. Never generate a new database password for an app that already exists.

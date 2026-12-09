@@ -71,6 +71,15 @@ You get the tools, not the skills. See [docs/PLATFORMS.md](docs/PLATFORMS.md) fo
 2. Ask your agent to run `nexlayer_check_credits` — it walks you through sign-in if needed.
 3. Say *"deploy this"* in any repo.
 
+## What it changes on your machine
+
+Only files in the project you ask it to deploy, and only when you ask:
+
+- **Deploy files:** `nexlayer.yaml`, and a `Dockerfile` and `.dockerignore` if the project has none. Secrets are written as `${NAME}` placeholders, never as values.
+- **Git:** it commits those files and, after asking you, pushes them, because Nexlayer builds from your GitHub repository.
+
+It doesn't install other plugins, skills or packages, and it doesn't change your agent's settings. If the Nexlayer MCP isn't connected, it shows you the steps and you run them.
+
 ## Data and privacy
 
 The plugin itself sends nothing anywhere. It has no hooks, scripts or local servers. When your agent uses a Nexlayer tool, the request goes to Nexlayer's hosted server at `https://mcp.nexlayer.ai/api/mcp` over HTTPS, and only for the tool it called:
