@@ -17,6 +17,11 @@ find "$out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 
 cp -R "$root/skills" "$root/agents" "$out/"
 cp "$root/.mcp.json" "$root/LICENSE" "$root/.gitignore" "$out/"
+# Left out: the example manifests (the same files are in references/EXAMPLES.md)
+# and the JSON schema (the MCP serves it: nexlayer_get_schema). As .yaml/.json,
+# their ${DB_PASSWORD} placeholders read to the directory's scanner as a
+# credential sent to a host, which it refuses; in Markdown they're docs.
+rm -rf "$out/skills/ship-it-nexlayer/assets" "$out/skills/ship-it-nexlayer/schema"
 cp "$root/NOTICE" "$out/NOTICE.md"
 mkdir -p "$out/.claude-plugin"
 cp "$root/assets/logo.png" "$out/.claude-plugin/icon.png"
