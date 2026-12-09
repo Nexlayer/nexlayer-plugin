@@ -19,7 +19,7 @@ Scope: everything this repo publishes — the working tree **and** the git histo
 
 ## Fixed in this pass
 
-**A real-shaped account identifier.** `references/BUILD-AND-PUSH.md` used `user_01kna6j8vrcfj9q0wjtq5qsq3n` as the registry-path example. That is the namespace component of `registry.nexlayer.io/<userID>/<repo>`, so publishing one hands over a concrete probe target. Replaced with `user_01exampleexampleexample` via `patches/0002`. The registry's 401 means this was defense in depth rather than an open door — but it should be scrubbed upstream too.
+**A real-shaped account identifier.** `references/BUILD-AND-PUSH.md` used a real account identifier as the registry-path example. That is the namespace component of `registry.nexlayer.io/<userID>/<repo>`, so publishing one hands over a concrete probe target. Replaced with `user_01exampleexampleexample` via `patches/0002`. The registry's 401 means this was defense in depth rather than an open door — but it should be scrubbed upstream too.
 
 **A dead internal-tool link.** Two references carried `[Liz](https://liz.nexlayer.com/)` in their validation header. The host does not resolve (curl → connection failure), and the line names an internal tool in what becomes public documentation. Replaced with a plain attribution.
 

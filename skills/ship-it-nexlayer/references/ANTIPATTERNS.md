@@ -138,7 +138,7 @@ Right: no variable at all. Every service shares one URL, so browser code calls t
 **Symptom:** nothing breaks. The secret is now in the repo's history.
 ```yaml wrong
         JWT_SECRET: change-me-123
-        STRIPE_SECRET_KEY: sk_live_51Hx...
+        STRIPE_SECRET_KEY: sk_live_REPLACE_ME
 ```
 ```yaml
         JWT_SECRET: ${JWT_SECRET}

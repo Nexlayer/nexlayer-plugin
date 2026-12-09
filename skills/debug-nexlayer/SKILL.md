@@ -77,7 +77,7 @@ Then call `nexlayer_debug_namespace_info` with `environment`. It lists the runni
 
 Every tool also takes `environment`.
 
-**Names inside vs outside `vars`:** `<name>.pod` only works inside `vars` in `nexlayer.yaml`, where Nexlayer rewrites it. From the debug tools, reach a service as `<app>-<pod>-service`, for example `shop-db-service:5432`. Never use `<name>.pod` from the debug tools: it can reach a different app's service with the same pod name.
+**Names inside vs outside `vars`:** `<name>.pod` only works inside `vars` in `nexlayer.yaml`, where Nexlayer rewrites it. From the debug tools, reach a service as `<app>-<pod>-service`, for example `shop-db-service:5432`. Never use `<name>.pod` from the debug tools: it can reach another of your apps that has a pod with the same name.
 
 **Large answers** come back as a summary plus `ref: ref-…`. Read the rest with `nexlayer_debug_fetch_result` (`ref`, `search`, `offset`, `limit`). Refs last 30 minutes.
 

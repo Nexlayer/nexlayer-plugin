@@ -118,7 +118,7 @@ Left alone, and worth a look on the website side:
 |------|--------|
 | `claude plugin validate . --strict` (plugin manifest) | ✔ Validation passed |
 | `claude plugin validate . --strict` (marketplace manifest) | ✔ Validation passed |
-| `python3 /Users/salstagroup/.codex/skills/.system/plugin-creator/scripts/validate_plugin.py <repo>` | ✔ Validation passed |
+| `python3 ~/.codex/skills/.system/plugin-creator/scripts/validate_plugin.py <repo>` | ✔ Validation passed |
 | `codex plugin marketplace add <repo-path>` in an isolated `CODEX_HOME` | ✔ Marketplace resolved as `nexlayer` |
 | `codex plugin add nexlayer@nexlayer` in an isolated `CODEX_HOME` | ✔ Installed and enabled |
 | `python3 scripts/validate.py` | PASS |
