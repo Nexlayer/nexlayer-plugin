@@ -2,7 +2,7 @@
   "name": "nexlayer",
   "displayName": "Nexlayer",
   "icon": "./.claude-plugin/icon.png",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Deploy any containerized application to Nexlayer and get a live URL. Includes the Nexlayer MCP server plus the official ship-it-nexlayer and debug-nexlayer skills.",
   "author": {
     "name": "Nexlayer",
