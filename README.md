@@ -98,6 +98,7 @@ Do not hand-edit anything under `skills/` here. Edit it upstream, then resync. T
 scripts/sync-from-mcp.sh            # pull skills + tool list from the MCP repo
 scripts/sync-from-mcp.sh --check    # report drift without changing anything
 scripts/gen-host-components.py      # regenerate host-namespace mirrors
+scripts/build-claude-directory.sh   # the plugin-only tree CI publishes to the claude-directory branch
 python3 scripts/validate.py         # schemas, frontmatter, links, tool names, host wiring, no local code
 claude plugin validate . --strict   # Anthropic's own gate, run by their review pipeline
 ```

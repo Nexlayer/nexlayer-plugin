@@ -1,0 +1,45 @@
+name: claude-directory
+
+# Rebuilds the `claude-directory` branch from main: only the files Claude Code
+# loads, which is what the Claude plugin directory scans (it refuses scripts and
+# other agents' files from organizations that aren't verified). Never edit that
+# branch by hand; change main and this rebuilds it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-directory
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Build the plugin-only tree
+        run: scripts/build-claude-directory.sh "$RUNNER_TEMP/out"
+      - name: Commit it to claude-directory
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          src_sha="$(git rev-parse --short HEAD)"
+          if git ls-remote --exit-code --heads origin claude-directory >/dev/null; then
+            git worktree add "$RUNNER_TEMP/branch" origin/claude-directory
+            git -C "$RUNNER_TEMP/branch" checkout -B claude-directory
+          else
+            git worktree add --orphan -b claude-directory "$RUNNER_TEMP/branch"
+          fi
+          cd "$RUNNER_TEMP/branch"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R "$RUNNER_TEMP/out/." .
+          git add -A
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "Build from main $src_sha"
+          git push origin HEAD:refs/heads/claude-directory
