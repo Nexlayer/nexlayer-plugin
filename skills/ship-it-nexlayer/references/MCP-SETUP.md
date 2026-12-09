@@ -2,13 +2,15 @@
 
 The Nexlayer MCP is a remote server: `https://mcp.nexlayer.ai/api/mcp`, streamable HTTP. Nothing runs on the user's machine.
 
+Every step below changes the user's agent settings. Show the user the step for their agent and let them run it. Never run it or edit their settings files yourself.
+
 ## One command
 
 ```bash
 npx @nexlayer/mcp-install
 ```
 
-It finds the user's agents and adds the server to each. Restart the agent afterwards.
+It finds the agents on the user's machine and adds Nexlayer to each. The user runs it, then restarts their agent.
 
 ## By hand
 

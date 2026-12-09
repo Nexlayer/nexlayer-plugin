@@ -19,7 +19,7 @@ The user wants the URL and a sentence saying it works. Don't make them choose in
 |---|---|
 | A shell, with the `nexlayer` CLI on it (`nexlayer --version` answers) | Run `nexlayer ship --json` in the repo. It runs the whole loop: check, build, deploy, verify, and explains any failure. Read **CLI** below. |
 | The Nexlayer MCP tools | Follow the **six steps** below. |
-| Neither | Connect the MCP: `npx @nexlayer/mcp-install`. If you can't, read reference `MCP-SETUP`. |
+| Neither | Ask the user to connect the Nexlayer MCP: give them the steps in reference `MCP-SETUP` and let them run them. Connecting changes their agent settings, so never do it yourself. |
 
 ## The six steps (MCP)
 
@@ -31,7 +31,7 @@ The user wants the URL and a sentence saying it works. Don't make them choose in
 - Call `nexlayer_remote_build` with `repoUrl` (a GitHub URL or `owner/repo`) and `tag` (a git SHA or `v1.2.0`, never `latest`).
 - It returns a `buildId`. Call again with `buildId` about every 30 s until you see `## Build Complete`. Builds take 1–5 minutes.
 - Copy the exact `**Image:**` reference into `nexlayer.yaml`.
-- The build uses the Dockerfile committed in the repo, and writes one if there is none. Commit and **push** first: the build reads GitHub, not your disk.
+- The build uses the Dockerfile committed in the repo, and writes one if there is none. Commit and **push** first: the build reads GitHub, not your disk. Show the user the files you added or changed and ask before you push.
 - Monorepo: one build per service, each with its own `contextPath`, `dockerfile` and `imageName` (`shop-web`, `shop-api`). Without `imageName`, every build pushes to the repo's name and overwrites the last.
 - The build reads the repo's default branch. Pushed somewhere else? Pass `branch`.
 - No GitHub repo, or the code isn't pushed: use the CLI's `nexlayer build <folder>`, which uploads local files. Without the CLI, ask the user to push to GitHub.
