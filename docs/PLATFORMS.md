@@ -103,7 +103,7 @@ Fix skill content upstream, never here — except through `patches/`, which carr
 ### Cursor marketplace
 
 1. `python3 scripts/validate.py` passes.
-2. Install from this directory in Cursor, run both commands, confirm the MCP connects and `nexlayer_check_credits` responds.
+2. Install from this directory in Cursor, run both commands, confirm the MCP connects and `nexlayer_check_plan` responds.
 3. Push to the public repo, tag the release.
 4. Submit at [cursor.com/marketplace/publish](https://cursor.com/marketplace/publish). Manual review, must be open source, every update reviewed before it goes live.
 

@@ -5,6 +5,7 @@ nexlayer_build_and_push_image
 nexlayer_check_credits
 nexlayer_check_deployment_status
 nexlayer_check_domain_configuration
+nexlayer_check_plan
 nexlayer_check_updates
 nexlayer_debug_db_query
 nexlayer_debug_deploy_proxy
