@@ -53,7 +53,7 @@ The first Nexlayer tool call opens a browser sign-in. The user approves it there
 
 ## Check it works
 
-Call `nexlayer_check_credits` or `nexlayer_list_projects`. An answer means it's connected and signed in. `Cannot verify user identity` means the user needs to sign in again: remove the server, add it back, and approve the browser sign-in.
+Call `nexlayer_check_plan` or `nexlayer_list_projects`. An answer means it's connected and signed in. `Cannot verify user identity` means the user needs to sign in again: remove the server, add it back, and approve the browser sign-in.
 
 The user can see their apps at https://app.nexlayer.com.
 
