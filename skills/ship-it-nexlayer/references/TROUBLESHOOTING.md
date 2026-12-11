@@ -44,7 +44,7 @@ If every `command`/`entrypoint` is already a string and the reply has no app err
 ### `Deployment Not Allowed`
 
 The user's plan doesn't allow this deploy (for example, too many apps). The reply carries a link to the dashboard.
-- Tell the user what the reply says and pass on the link. `nexlayer_check_credits` shows their plan.
+- Tell the user what the reply says and pass on the link. `nexlayer_check_plan` shows their plan.
 - Never delete one of their apps to make room. Deleting loses its data.
 
 ### `Cannot verify user identity. Please ensure you are authenticated.`

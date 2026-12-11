@@ -68,7 +68,7 @@ You get the tools, not the skills. See [docs/PLATFORMS.md](docs/PLATFORMS.md) fo
 ## First run
 
 1. Install the plugin and reload the client.
-2. Ask your agent to run `nexlayer_check_credits` — it walks you through sign-in if needed.
+2. Ask your agent to run `nexlayer_check_plan` — it walks you through sign-in if needed.
 3. Say *"deploy this"* in any repo.
 
 ## What it changes on your machine
@@ -88,7 +88,7 @@ The plugin itself sends nothing anywhere. It has no hooks, scripts or local serv
 - **Builds:** the repository URL, branch and tag your agent asks Nexlayer to build. Nexlayer reads the code from GitHub.
 - **Deploys:** the `nexlayer.yaml` your agent sends, including the setting values in it.
 - **Status, logs and debugging:** the app and environment names, and the commands, files or queries your agent runs against your own app.
-- **Account tools:** plan, credit, domain and API-key requests, when your agent calls them.
+- **Account tools:** plan, domain and API-key requests, when your agent calls them.
 
 Nothing else on your machine is read or sent.
 
