@@ -82,9 +82,9 @@ The reply has **Reason**, **Category** and **Suggestions**. Read all three.
 | `ENOTFOUND <x>.pod` | No pod is named `<x>`, or the address is used in browser code |
 | A missing setting (`DATABASE_URL is not defined`) | Add it to that pod's `vars`, spelled the way the code reads it |
 
-For more output: `nexlayer_get_deployment_logs` with `pods: [{podName: "<pod>"}]`. It reads the copy running now, so right after a restart the crash may only be in the status answer.
+For more output: `nexlayer_get_deployment_logs` with `pods: [{podName: "<pod>", previous: false}]` (both fields are required). It reads the copy running now, so right after a restart the crash may only be in the status answer.
 
-### `Update failed, previous version still serving`
+### `Update failed: the new version won't start; the previous version is still serving.`
 
 The new version never came up, so users still see the old one. Read the new version's logs and fix that error. The old version keeps serving while you do.
 
@@ -185,7 +185,7 @@ Events report the service was killed for using too much memory, or it restarts u
 ### Image can't be pulled
 
 - The reference is mistyped, or the tag doesn't exist. Copy the exact `**Image:**` line from `## Build Complete`.
-- A private image from another registry: set `application.registryLogin` and write the image as `<% REGISTRY %>/<path>:<tag>` (reference `LAUNCHFILE-SCHEMA`). Fill the token into the `yamlContent` you send, never the committed file.
+- A private image from another registry: set `application.registryLogin` and write the image as `<% REGISTRY %>/<path>:<tag>` (reference `LAUNCHFILE-SCHEMA`). The token comes from the user through the CLI vault (`nexlayer vault set REGISTRY_TOKEN`, then `nexlayer ship`); never ask for it in a chat.
 - The image only exists for ARM. Every image must be `linux/amd64`.
 
 ## Tool replies

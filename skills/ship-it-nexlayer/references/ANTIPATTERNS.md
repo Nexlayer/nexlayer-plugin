@@ -212,7 +212,7 @@ Right: call `nexlayer_list_projects` first. Reuse a name only to update that sam
     - name: migrate
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: job
-      command: "node migrate.js"
+      entrypoint: "node migrate.js"
 ```
 
 …with `version: 2.0`. Scheduled work: `resourceType: cronjob` plus `schedule: "0 3 * * *"`.

@@ -59,12 +59,12 @@ url: https://shop.example.com/   # no scheme, no slash
 
 Right: `url: shop.example.com`, after the domain is verified (steps below).
 
-**Custom domain setup.** Domains are delegated by nameservers, not by a CNAME record.
+**Custom domain setup.** Domains are delegated by nameservers, not by a CNAME record. Nexlayer takes the root domain (`example.com`) even when the user only wants one subdomain (`blog.example.com`): the whole domain moves. HTTPS is set up automatically.
 
-1. `nexlayer_check_domain_configuration` with the root domain (`example.com`, no subdomain).
-2. `nexlayer_add_domain_to_profile`. It returns the nameservers. Switching nameservers moves the whole domain, email (MX) and other subdomains included: warn the user and have them check their existing DNS records first.
+1. `nexlayer_check_domain_configuration` with `rootDomain` (`example.com`, no subdomain).
+2. `nexlayer_add_domain_to_profile` with `rootDomain`. It returns the nameservers. Switching nameservers moves the whole domain, email (MX) and other subdomains included: warn the user and have them check their existing DNS records first.
 3. The user sets those nameservers at their domain registrar. You can't do this step. Tell them exactly what to enter.
-4. `nexlayer_verify_name_servers_configuration`. Changes can take a while to spread; check again later if it isn't verified yet.
+4. `nexlayer_verify_name_servers_configuration` with `rootDomain`. Changes can take hours to spread. If it isn't verified yet, tell the user, and check again when they come back. Don't wait in a loop.
 5. Add `url: shop.example.com` and deploy. `<% URL %>` now becomes `https://shop.example.com`.
 
 ### registryLogin
@@ -86,7 +86,7 @@ application:
 ```
 
 - `registry` is the registry's host. The path after `<% REGISTRY %>/` is the image's path on that registry.
-- The token is a secret. Use a read-only (pull) token. Keep `${REGISTRY_TOKEN}` in the committed file and fill the real value into the `yamlContent` you send, as with every secret (see `${NAME}` below).
+- The token is a secret. Use a read-only (pull) token. Keep `${REGISTRY_TOKEN}` in the committed file. The token comes from the user: they store it with the Nexlayer CLI (`nexlayer vault set REGISTRY_TOKEN`) and `nexlayer ship` fills it in. With the MCP only there is no safe way to pass it: don't ask for it in the chat; tell the user it needs the CLI.
 
 ```yaml wrong
     personalAccessToken: ghp_8f2kQ...   # a real token in a committed file
@@ -109,7 +109,7 @@ image: postgres                                               # no tag: rejected
 
 ### path
 
-The public route. Exactly one pod has `path: /`. Other public services use a prefix (`/api`). Databases, caches, workers, jobs and cronjobs have no `path`: without one, a pod is reachable only from other pods.
+The public route. Exactly one pod has `path: /`. Other public services use a prefix (`/api`). The prefix is not removed: `/api/tasks` reaches the service as `/api/tasks`, so its routes must include `/api` (for example Express `app.use("/api", router)`, FastAPI `APIRouter(prefix="/api")`). Databases, caches, workers, jobs and cronjobs have no `path`: without one, a pod is reachable only from other pods.
 
 ```yaml wrong
     - name: db
@@ -212,12 +212,12 @@ Files mounted into the container, for apps that read a secret from a file. Not e
 ```yaml
       secrets:
         - name: service-account
-          data: ${SERVICE_ACCOUNT_JSON}     # filled in at deploy, never committed
+          data: ${SERVICE_ACCOUNT_JSON}     # from the CLI vault at deploy, never committed or pasted in a chat
           mountPath: /var/secrets
           fileName: service-account.json
 ```
 
-- Nexlayer doesn't fill `${NAME}` in `secrets`: put the real value into the `yamlContent` you send, as with every secret.
+- Nexlayer doesn't fill `${NAME}` in `secrets` from other pods. A secret file comes from outside (a service account, a key file), so the user stores it with the CLI (`nexlayer vault set NAME`) and `nexlayer ship` fills it in. With the MCP only, don't ask for it in a chat: tell the user it needs the CLI.
 - A multi-line value (JSON, a PEM key) must be a YAML block (`data: |` then the indented text), or the file breaks.
 - A value made only of letters, digits, `+`, `/` and `=` whose length divides by 4 is treated as base64 and decoded. Base64-encode such a value yourself so it decodes to the right text.
 
@@ -258,12 +258,12 @@ application:
     - name: migrate
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: job
-      command: "node migrate.js"
+      entrypoint: "node migrate.js"
     - name: nightly-report
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: cronjob
       schedule: "0 3 * * *"
-      command: "node report.js"
+      entrypoint: "node report.js"
 ```
 
 ### replicas (v2)
@@ -287,6 +287,6 @@ CPU and memory. Units: cpu `500m` (half a core), `1`, `2`; memory `512Mi`, `1Gi`
 
 ### useGPU
 
-Asks for a GPU for the pod. Use it only if the user's plan includes GPUs; check `nexlayer_list_models` first. Otherwise leave it out.
+Asks for a GPU for the pod. Use it only if the user's plan includes GPUs: `nexlayer_check_plan` says which plan they're on, and `nexlayer_list_models` says which plans include GPUs. Otherwise leave it out.
 
 Complete files for common stacks: reference `EXAMPLES`.

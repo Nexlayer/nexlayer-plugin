@@ -37,18 +37,10 @@ Rules for every image:
 
 No build step (plain JavaScript)? Copy the source instead of `dist` and start the real entry file, for example `CMD ["node", "server.js"]`.
 
-**Next.js.** Set `output: "standalone"` in `next.config.js`. Same build stage as above, without the prune; `NEXT_PUBLIC_*` values are fixed there. Final stage (drop the `public` line if the app has no `public/`):
+**Next.js.** Set `output: "standalone"` in the Next.js config (`next.config.js`, `.mjs` or `.ts`), inside the exported config object. Use two stages:
 
-```dockerfile
-FROM node:20.18-alpine
-WORKDIR /app
-ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
-COPY --from=build /app/public ./public
-EXPOSE 3000
-CMD ["node", "server.js"]
-```
+- **Build stage** (`node:20.18-alpine`): add the dependencies from the committed lockfile, copy the code, set each `NEXT_PUBLIC_*` value with `ENV` (for example `ENV NEXT_PUBLIC_SITE_NAME="Recipes"`), then run the build. These values are baked in by the build, so the `ENV` lines must come before it.
+- **Final stage** (`node:20.18-alpine`): set `ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000`, copy `/app/.next/standalone` to `./`, `/app/.next/static` to `./.next/static` and `/app/public` to `./public` (skip `public` if the app has none), then `EXPOSE 3000` and `CMD ["node", "server.js"]`.
 
 **Python (FastAPI, Flask, Django).** Add the dependencies from the committed dependency file, copy the code, and start the server through `exec` so it is the main process and gets the shutdown signal:
 
