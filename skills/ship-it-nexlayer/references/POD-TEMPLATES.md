@@ -167,7 +167,7 @@ A pod that keeps running needs a `servicePorts` entry, even without a `path`. An
 - name: migrate
   image: registry.nexlayer.io/user_01example/shop:3f2a91c
   resourceType: job
-  entrypoint: "npm run migrate"
+  entrypoint: "node migrate.js"
   vars:
     DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 ```
@@ -181,7 +181,7 @@ No `servicePorts`, no `path`. The database may still be starting when the job ru
   image: registry.nexlayer.io/user_01example/shop:3f2a91c
   resourceType: cronjob
   schedule: "0 3 * * *"   # 5-field cron, or @hourly / @daily / @weekly
-  entrypoint: "npm run cleanup"
+  entrypoint: "node cleanup.js"
   vars:
     DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 ```
@@ -198,7 +198,7 @@ When the start needs more than one command, use a shell:
   path: /api
   servicePorts: [8080]
   entrypoint: "sh"
-  command: '-c "npm run migrate && npm start"'
+  command: '-c "node migrate.js && node server.js"'
 ```
 
 `command` and `entrypoint` are always one string each. A list makes the deploy fail. Inside, only double quotes group words: single quotes break the shell line.

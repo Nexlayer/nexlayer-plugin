@@ -18,17 +18,17 @@ Each entry: what you see, the wrong form, the right form, and why. Several of th
 
 **Symptom:** `Deployment Failed (HTTP 500)` right after `nexlayer_deploy`, although the validator said `Status: VALID`.
 ```yaml wrong
-      command: ["npm", "run", "start"]
+      command: ["node", "server.js"]
 ```
 ```yaml
-      command: "npm run start"
+      command: "node server.js"
 ```
 
-**Why:** both fields are one string. For a shell line: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"'` (double quotes inside, single outside).
+**Why:** both fields are one string. For a shell line: `entrypoint: "sh"` with `command: '-c "node migrate.js && node server.js"'` (double quotes inside, single outside).
 
 ## 3. `env:`, `depends_on:` and other fields that don't exist
 
-**Symptom:** the app starts without its settings. No error anywhere.
+**Symptom:** the app starts without its configuration. No error anywhere.
 ```yaml wrong
     - name: api
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
@@ -206,13 +206,13 @@ Right: call `nexlayer_list_projects` first. Reuse a name only to update that sam
     - name: migrate
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       servicePorts: [9999]
-      command: "npm run migrate && sleep infinity"
+      command: "node migrate.js && sleep infinity"
 ```
 ```yaml
     - name: migrate
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: job
-      command: "npm run migrate"
+      command: "node migrate.js"
 ```
 
 …with `version: 2.0`. Scheduled work: `resourceType: cronjob` plus `schedule: "0 3 * * *"`.

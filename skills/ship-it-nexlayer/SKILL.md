@@ -11,7 +11,7 @@ metadata:
 
 You turn the user's code into a live app at a URL, then prove it works. One file, `nexlayer.yaml`, says what runs. Nexlayer builds the images, runs every service, gives the app a URL and keeps it up.
 
-The user wants the URL and a sentence saying it works. Don't make them choose infrastructure, paste credentials or read logs.
+The user wants the URL and a sentence saying it works. Don't make them choose infrastructure, paste secrets or read logs.
 
 ## The fast path
 
@@ -19,7 +19,7 @@ The user wants the URL and a sentence saying it works. Don't make them choose in
 |---|---|
 | A shell, with the `nexlayer` CLI on it (`nexlayer --version` answers) | Run `nexlayer ship --json` in the repo. It runs the whole loop: check, build, deploy, verify, and explains any failure. Read **CLI** below. |
 | The Nexlayer MCP tools | Follow the **six steps** below. |
-| Neither | Ask the user to connect the Nexlayer MCP: give them the steps in reference `MCP-SETUP` and let them run them. Connecting changes their agent settings, so never do it yourself. |
+| Neither | The Nexlayer MCP comes with this plugin. Ask the user to sign in to it when their agent asks, and let them do it. |
 
 ## The six steps (MCP)
 
@@ -110,7 +110,7 @@ application:
 6. **`vars` is a map** (`KEY: value`), never a list of `name`/`value` entries.
 7. **`command` and `entrypoint` are one string each.** A list makes the deploy fail.
    - `command` replaces the image's default arguments and is handed to the image's own entrypoint. For most images (`node`, `python`, `postgres`, `redis`) that runs your command as written: `command: "postgres -c max_connections=200"`. Images whose entrypoint is the program itself (`ollama/ollama`) need no `command`: `command: "ollama serve"` would run `ollama ollama serve`.
-   - To run something else entirely, set `entrypoint`: `entrypoint: "node server.js"`. Combined: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"' (the inner part in double quotes: only double quotes keep words together)`.
+   - To run something else entirely, set `entrypoint`: `entrypoint: "node server.js"`. Combined: `entrypoint: "sh"` with `command: '-c "node migrate.js && node server.js"' (the inner part in double quotes: only double quotes keep words together)`.
    - Most images need neither.
 8. **Addresses:**
    - **Service to service:** `<name>.pod:<port>` in `vars`, for example `db.pod:5432`. Never `localhost`.
@@ -155,7 +155,7 @@ Never write a real secret into a file that gets committed, and never ask the use
 | `Invalid YAML … Cannot reference variable ${X}` | No pod defines `X` | Define `X` in a pod's `vars`, or fill the value in (Secrets) |
 | `Deployment Failed (HTTP 500)` right after deploy | Usually a `command`/`entrypoint` written as a list | Make it one string |
 | `Deployment Not Allowed` | Plan limit | Tell the user and pass on the link. Don't delete their apps to make room |
-| `Cannot verify user identity` | Not signed in | Ask the user to reconnect the Nexlayer MCP. Don't look for other credentials |
+| `Cannot verify user identity` | Not signed in | Ask the user to reconnect the Nexlayer MCP. Don't look for other sign-ins |
 | `needs a signed-in session, not an API key` (remote build) | API-key session | Use the CLI's `nexlayer build`, or ask the user to sign in |
 | `## Build Failed` | The image didn't build | Read **Reason** and **Suggestions**, fix the Dockerfile, push, rebuild with a new tag |
 | A crash with error lines (status) | The app exits on start | Fix that error in the code or `vars`, rebuild, redeploy |
@@ -167,7 +167,7 @@ Still stuck: use the `debug-nexlayer` skill.
 
 ## CLI
 
-When `nexlayer` is installed, prefer it. One command does the loop, and every answer ends with the next step.
+When the `nexlayer` command is available, prefer it. One command does the loop, and every answer ends with the next step.
 
 ```bash
 nexlayer ship --json        # check → build → deploy → verify → (if not ✓) why
@@ -203,6 +203,5 @@ Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `referenc
 | `ANTIPATTERNS` | The mistakes agents make most, side by side with the fix |
 | `ARCHITECTURE-ANTIPATTERNS` | Splitting an app into services the right way |
 | `MIGRATION` | Moving an app from another platform |
-| `MCP-SETUP` | Connecting Nexlayer to an agent |
 
 Every example in these references passes the validator and follows every rule above.

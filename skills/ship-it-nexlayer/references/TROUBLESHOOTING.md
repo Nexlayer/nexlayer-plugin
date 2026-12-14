@@ -29,14 +29,14 @@ Almost always a `command` or `entrypoint` written as a list.
 ```yaml wrong
 - name: api
   image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
-  command: ["npm", "run", "start"]
+  command: ["node", "server.js"]
 ```
 
 ```yaml
 - name: api
   image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
   servicePorts: [8080]
-  command: "npm run start"
+  command: "node server.js"
 ```
 
 If every `command`/`entrypoint` is already a string and the reply has no app error, it's a Nexlayer problem: wait two minutes, retry once with nothing changed. If it fails again, tell the user and send `nexlayer_feedback` with the reply.
@@ -49,21 +49,21 @@ The user's plan doesn't allow this deploy (for example, too many apps). The repl
 
 ### `Cannot verify user identity. Please ensure you are authenticated.`
 
-The MCP session isn't signed in, or the sign-in expired. Ask the user to reconnect the Nexlayer MCP (reference `MCP-SETUP`). Don't look for tokens or keys elsewhere.
+The MCP session isn't signed in, or the sign-in expired. Ask the user to reconnect the Nexlayer MCP. Don't look for tokens or keys elsewhere.
 
 ## The build
 
 ### `needs a signed-in session, not an API key`
 
-`nexlayer_remote_build` refuses API-key sessions. If `nexlayer` is installed, run `nexlayer build <folder>`. Otherwise ask the user to reconnect the MCP with a browser sign-in.
+`nexlayer_remote_build` refuses API-key sessions. If the `nexlayer` command is available, run `nexlayer build <folder>`. Otherwise ask the user to reconnect the MCP with a browser sign-in.
 
 ### `## Build Failed`
 
 The reply has **Reason**, **Category** and **Suggestions**. Read all three.
 - Fix the Dockerfile or the code, commit, **push**, and build again with a new tag (the new git SHA). Tags are immutable.
 - Common reasons:
-  - A file the Dockerfile copies isn't in the repo (`COPY dist/`, `.env`, a lockfile). Build it inside the Dockerfile, or commit the file.
-  - `npm ci` without a committed `package-lock.json`. Commit the lockfile.
+  - A file the Dockerfile copies isn't in the repo (`COPY dist/`, a local secrets file, a lockfile). Build it inside the Dockerfile, or commit the file.
+  - The dependency step needs a lockfile that isn't committed. Commit the lockfile.
   - The wrong folder in a monorepo. Pass `contextPath` and `dockerfile` for that service.
   - Dev dependencies skipped before the build step. See reference `BUILD-AND-PUSH`.
 - `## Build In Progress` isn't a failure. Poll with `buildId` about every 30 s.

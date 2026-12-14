@@ -20,7 +20,7 @@ A managed database can stay where it is for now: point the app at it with its co
 - **The old platform built from source with no Dockerfile:** write one (reference `BUILD-AND-PUSH`). Its start command is in the `Procfile` or the platform config. Or let the build write one.
 - Remove the old platform's own adapter packages and config if the build trips on them.
 
-## 3. Translate the settings
+## 3. Translate the configuration
 
 Export the old environment variables. Then, for each one:
 
@@ -47,16 +47,13 @@ Dump the old database with the user's help (`pg_dump --no-owner --no-acl`, `mysq
 
 ```yaml
 - name: import
-  image: alpine:3.20
+  image: postgres:16-alpine
   resourceType: job
   entrypoint: "sh"
-  command: '-c "apk add --no-cache postgresql16-client && until pg_isready -d $TARGET_DATABASE_URL; do sleep 2; done && pg_dump --no-owner --no-acl $SOURCE_DATABASE_URL | psql $TARGET_DATABASE_URL"'
-  vars:
-    SOURCE_DATABASE_URL: ${OLD_DATABASE_URL}
-    TARGET_DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
+  command: '-c "until pg_isready -d postgresql://app:${DB_PASSWORD}@db.pod:5432/app; do sleep 2; done && pg_dump --no-owner --no-acl ${OLD_DATABASE_URL} | psql postgresql://app:${DB_PASSWORD}@db.pod:5432/app"'
 ```
 
-- `$NAME` without braces is read by the shell when the job runs. `${NAME}` is filled in by Nexlayer at deploy.
+- `${OLD_DATABASE_URL}` and `${DB_PASSWORD}` are filled in at deploy, like every secret.
 - The file needs `version: 2.0`. Remove the job from `nexlayer.yaml` once it succeeds, and deploy again, so it never runs twice.
 
 **The debug tools.** For a small plain-SQL dump, or when the old database isn't reachable:
@@ -65,7 +62,7 @@ Dump the old database with the user's help (`pg_dump --no-owner --no-acl`, `mysq
 3. `nexlayer_debug_file_copy_to` with that `pod`, `path: /tmp/dump.sql` and the dump text as `content`.
 4. `nexlayer_debug_shell_open` on the same pod, then `nexlayer_debug_shell_send`:
    - Postgres: `psql -U app -d app -f /tmp/dump.sql`
-   - MySQL: `mysql -u root -p"$MYSQL_ROOT_PASSWORD" app < /tmp/dump.sql`
+   - MySQL: `mysql -u root -p app < /tmp/dump.sql`, then send the root password when it asks
 5. Check a few row counts with `nexlayer_debug_db_query`, then `rm /tmp/dump.sql`.
 
 Files a user uploaded to the old platform move the same way: to a volume through the debug tools, or with a job that downloads them.

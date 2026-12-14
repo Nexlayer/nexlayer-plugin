@@ -21,7 +21,7 @@ One build per service, each with its own `contextPath`, `dockerfile` and `imageN
 
 ### Code that isn't on GitHub
 
-- If `nexlayer` is installed: `nexlayer build <folder>` uploads the local files and builds remotely.
+- If the `nexlayer` command is available: `nexlayer build <folder>` uploads the local files and builds remotely.
 - Otherwise ask the user to push the code to a GitHub repo, then use `nexlayer_remote_build`.
 
 ## Dockerfiles that build the first time
@@ -31,29 +31,11 @@ Rules for every image:
 - Listen on `0.0.0.0`, never `localhost`. Read the port from `PORT`, defaulting to the first port in `servicePorts`.
 - Build inside the Dockerfile. Never `COPY dist/` or any other output that isn't committed.
 - Pin base images (`node:20.18-alpine`, not a moving tag).
-- Add a `.dockerignore` with `node_modules`, `.git`, `.env`, so secrets and local junk stay out of the image.
+- Add a `.dockerignore` with `node_modules`, `.git` and local secrets files, so secrets and local junk stay out of the image.
 
-**Node (API or server-rendered app).** Install everything, build, then drop dev dependencies. `npm ci --omit=dev` before the build breaks it: the build tools are dev dependencies.
+**Node.** Use a build stage that adds every dependency (dev ones included) from the committed lockfile, builds, then removes the dev dependencies; the final stage copies only what runs. Removing dev dependencies before the build breaks it: the build tools are dev dependencies. Start the real entry file with the exec form, for example `CMD ["node", "dist/server.js"]`.
 
-```dockerfile
-FROM node:20.18-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY . .
-RUN npm run build --if-present && npm prune --omit=dev
-
-FROM node:20.18-alpine
-WORKDIR /app
-ENV NODE_ENV=production PORT=3000
-COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-EXPOSE 3000
-CMD ["node", "dist/server.js"]
-```
-
-No build step (plain JavaScript)? Copy the source instead of `dist`: `COPY --from=build /app ./` and start the real entry file, for example `CMD ["node", "server.js"]`.
+No build step (plain JavaScript)? Copy the source instead of `dist` and start the real entry file, for example `CMD ["node", "server.js"]`.
 
 **Next.js.** Set `output: "standalone"` in `next.config.js`. Same build stage as above, without the prune; `NEXT_PUBLIC_*` values are fixed there. Final stage (drop the `public` line if the app has no `public/`):
 
@@ -68,36 +50,15 @@ EXPOSE 3000
 CMD ["node", "server.js"]
 ```
 
-**Python (FastAPI, Flask, Django).**
+**Python (FastAPI, Flask, Django).** Add the dependencies from the committed dependency file, copy the code, and start the server through `exec` so it is the main process and gets the shutdown signal:
 
 ```dockerfile
-FROM python:3.12-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-ENV PORT=8000
-EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT}"]
 ```
 
-`exec` makes the server the main process, so it gets the shutdown signal. For Flask or Django, put `exec gunicorn --bind 0.0.0.0:${PORT} app:app` (or `project.wsgi`) in that line, with `gunicorn` in `requirements.txt`.
+For Flask or Django, use `exec gunicorn --bind 0.0.0.0:${PORT} app:app` (or `project.wsgi`) in that line.
 
-**Go.**
-
-```dockerfile
-FROM golang:1.23 AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/server ./cmd/server
-
-FROM alpine:3.20
-COPY --from=build /out/server /server
-EXPOSE 8080
-ENTRYPOINT ["/server"]
-```
+**Go.** Build a static binary for `linux/amd64` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`) in a build stage, copy only the binary into a small final image, and run it as the `ENTRYPOINT`.
 
 **Static site or single-page app (Vite, plain React).** Same build stage as Node, then serve the output with nginx. nginx listens on 80 here, so `servicePorts: [80]`.
 
@@ -108,16 +69,6 @@ COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 ```
 
-`nginx.conf`, committed next to the Dockerfile. The fallback makes client-side routes load on refresh:
-
-```nginx
-server {
-  listen 80;
-  root /usr/share/nginx/html;
-  location / {
-    try_files $uri $uri/ /index.html;
-  }
-}
-```
+`nginx.conf`, committed next to the Dockerfile: a `server` that listens on 80 with `root /usr/share/nginx/html`, and a `location /` whose `try_files` tries the requested file, then the folder, then falls back to `/index.html`. The fallback makes client-side routes load on refresh.
 
 Browser code calls the API with relative paths (`/api/...`), so the bundle needs no API URL.

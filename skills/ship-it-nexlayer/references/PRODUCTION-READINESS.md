@@ -19,7 +19,7 @@ Dev servers (`vite dev`, `next dev`, `flask run`) often bind to localhost. Run t
 
 ## 2. Read every setting from the environment
 
-Settings come from the pod's `vars`. Nothing about the environment belongs in code.
+Configuration comes from the pod's `vars`. Nothing about the environment belongs in code.
 - **No localhost fallbacks.** `process.env.DATABASE_URL || "postgres://localhost/app"` hides a missing setting until a request fails. Exit at startup with a clear message instead:
 
   ```js
@@ -53,7 +53,7 @@ Never put a secret in code, the Dockerfile or a committed `nexlayer.yaml`. Write
 Frontend and API share one URL, so same-origin calls need no CORS at all. If something else must call the API from a browser, allow exactly the app's URL, not `*`:
 
 ```js
-app.use(cors({ origin: process.env.CORS_ORIGIN, credentials: true }));
+app.use(cors({ origin: process.env.CORS_ORIGIN }));
 ```
 
 ## 5. Log to stdout and stderr
@@ -70,7 +70,7 @@ process.on("SIGTERM", () => {
 });
 ```
 
-In a container the app must be the main process to receive the signal. Use the exec form `CMD ["node", "server.js"]`, not `npm start` behind a shell.
+In a container the app must be the main process to receive the signal. Use the exec form `CMD ["node", "server.js"]`, not a package script behind a shell.
 
 ## 7. A health route, for your own checks
 
@@ -108,7 +108,7 @@ Pick one:
   - name: migrate
     image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
     resourceType: job
-    command: "npm run migrate"     # a script in package.json; dev tools may be pruned from the image
+    command: "node migrate.js"     # a script inside the image; dev tools may be pruned from it
     vars:
       DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
   ```

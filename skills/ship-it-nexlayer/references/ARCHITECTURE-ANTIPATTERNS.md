@@ -4,7 +4,7 @@ How many pods, and which. Get this right and the rest of `nexlayer.yaml` follows
 
 ## The rule
 
-**One pod per process that runs on its own.** Look at what the app starts in development (the `docker-compose.yml` services, the `Procfile` lines, the `npm run dev` scripts) and map each long-running process to a pod.
+**One pod per process that runs on its own.** Look at what the app starts in development (the `docker-compose.yml` services, the `Procfile` lines, the dev scripts) and map each long-running process to a pod.
 
 | Process | Pod |
 |---|---|
@@ -73,7 +73,7 @@ The worker reuses the API image with a different `command`. One build, two pods.
 
 ### A database inside the app container
 
-Installing Postgres in the app's Dockerfile, or starting it from the app's start script, means the data lives in a container that's replaced on every deploy. It also ties the database's life to the app's crashes. Run the database as its own statefulset pod from the official image, with a volume.
+Putting Postgres in the app's Dockerfile, or starting it from the app's start script, means the data lives in a container that's replaced on every deploy. It also ties the database's life to the app's crashes. Run the database as its own statefulset pod from the official image, with a volume.
 
 ### Everything in one pod
 

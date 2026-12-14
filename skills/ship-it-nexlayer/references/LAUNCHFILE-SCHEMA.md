@@ -207,7 +207,7 @@ Other engines' mount paths are in reference `POD-TEMPLATES`.
 
 ### secrets
 
-Files mounted into the container, for apps that read a credential from a file. Not environment variables: for those, use `${NAME}` in `vars`. Each entry needs `name`, `data`, `mountPath`, `fileName`. The app reads `<mountPath>/<fileName>`. `mountPath` is never `/run` or under it, and never a volume's directory.
+Files mounted into the container, for apps that read a secret from a file. Not environment variables: for those, use `${NAME}` in `vars`. Each entry needs `name`, `data`, `mountPath`, `fileName`. The app reads `<mountPath>/<fileName>`. `mountPath` is never `/run` or under it, and never a volume's directory.
 
 ```yaml
       secrets:
@@ -226,11 +226,11 @@ Files mounted into the container, for apps that read a credential from a file. N
 One string each. A list fails the deploy with `Deployment Failed (HTTP 500)`, and the validator doesn't catch it.
 
 - `command` is passed as arguments to the image's ENTRYPOINT and replaces the image's default arguments. It runs as a full command on images with no ENTRYPOINT (`node`, `python`) and on images whose entrypoint script runs its arguments (`postgres -c max_connections=200`).
-- `entrypoint` replaces the image's ENTRYPOINT. For a shell line: `entrypoint: "sh"` and `command: '-c "npm run migrate && npm start"'`. Only double quotes keep words together; single quotes are passed through literally and break the shell line.
+- `entrypoint` replaces the image's ENTRYPOINT. For a shell line: `entrypoint: "sh"` and `command: '-c "node migrate.js && node server.js"'`. Only double quotes keep words together; single quotes are passed through literally and break the shell line.
 - Most images need neither. Images whose ENTRYPOINT is the program itself need no `command`: on `ollama/ollama`, `command: ollama serve` runs `ollama ollama serve` and fails.
 
 ```yaml wrong
-      command: ["npm", "start"]   # list: HTTP 500
+      command: ["node", "server.js"]   # list: HTTP 500
       command: ollama serve       # on ollama/ollama: becomes "ollama ollama serve"
 ```
 
@@ -258,12 +258,12 @@ application:
     - name: migrate
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: job
-      command: "npm run migrate"
+      command: "node migrate.js"
     - name: nightly-report
       image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
       resourceType: cronjob
       schedule: "0 3 * * *"
-      command: "npm run report"
+      command: "node report.js"
 ```
 
 ### replicas (v2)

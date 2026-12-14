@@ -108,14 +108,14 @@ application:
     - name: migrate
       image: registry.nexlayer.io/user_01example/invoices:3f2a91c
       resourceType: job             # runs once to completion, then stops
-      entrypoint: "npm run migrate" # retry until the database answers; safe to run twice
+      entrypoint: "node migrate.js" # retry until the database answers; safe to run twice
       vars:
         DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
     - name: cleanup
       image: registry.nexlayer.io/user_01example/invoices:3f2a91c
       resourceType: cronjob
       schedule: "0 3 * * *"         # 5-field cron; @daily also works
-      entrypoint: "npm run cleanup"
+      entrypoint: "node cleanup.js"
       vars:
         DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
     - name: db
