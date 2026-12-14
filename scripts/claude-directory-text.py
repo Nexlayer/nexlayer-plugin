@@ -81,6 +81,9 @@ edit(f"{SKILL}/SKILL.md", [
      "The Nexlayer MCP comes with this plugin. Ask the user to sign in to it when their agent asks, and let them do it."),
     ("Don't look for other credentials", "Don't look for other sign-ins"),
     ("When `nexlayer` is installed, prefer it.", "When the `nexlayer` command is available, prefer it."),
+    # The references ship in this plugin: read them here, never fetch instructions from a server.
+    ("Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):",
+     "Read them from this skill's `references` folder (`references/<NAME>.md`):"),
     ("| `MCP-SETUP` | Connecting Nexlayer to an agent |\n", ""),
 ])
 edit(f"{SKILL}/references/TROUBLESHOOTING.md", [
@@ -144,7 +147,7 @@ BANNED = re.compile(
     r"\b(npm|npx|pnpm|yarn|pip3?|pipx|poetry|brew|apt|apt-get|apk|gem|cargo|bun|curl|wget|"
     r"install|installs|installed|installing|installer|uninstall|"
     r"settings|credential|credentials|hook|hooks|SessionStart|PreToolUse|PostToolUse|"
-    r"allowedTools|dangerously|user_config|bunx|uvx|uv run|git clone)\b"
+    r"allowedTools|dangerously|user_config|nexlayer_get_skill_content|nexlayer_get_skills|nexlayer_sync_skills|bunx|uvx|uv run|git clone)\b"
     r"|\.npmrc|bunfig|uv\.toml|package\.json|package-lock|requirements\.txt|pyproject|Pipfile|Gemfile|go\.sum|go\.mod|Cargo\.toml"
     r"|(?<![\w.])\.env\b|\.mcp\.json|settings\.json|credentials\.json|CLAUDE\.md|AGENTS\.md|GEMINI\.md"
     r"|&#\d+;|&[a-z]+;|window\.top|\$[A-Z_]{2,}\b",
