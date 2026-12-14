@@ -16,7 +16,9 @@ mkdir -p "$out"
 find "$out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 
 cp -R "$root/skills" "$root/agents" "$out/"
-cp "$root/.mcp.json" "$root/LICENSE" "$root/.gitignore" "$out/"
+# No .gitignore: the plugin has no use for it, and the directory's text check
+# flags the names it lists (.env, credentials, CLAUDE.md).
+cp "$root/.mcp.json" "$root/LICENSE" "$out/"
 # Left out: the example manifests (the same files are in references/EXAMPLES.md)
 # and the JSON schema (the MCP serves it: nexlayer_get_schema). As .yaml/.json,
 # their ${DB_PASSWORD} placeholders read to the directory's scanner as a
