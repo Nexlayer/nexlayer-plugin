@@ -190,7 +190,7 @@ nexlayer help --json        # every command and the rules, in one call
 
 ## References
 
-Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):
+Read them from this skill's `references` folder (`references/<NAME>.md`):
 
 | Reference | When |
 |---|---|
