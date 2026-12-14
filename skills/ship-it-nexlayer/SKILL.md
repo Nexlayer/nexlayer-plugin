@@ -4,7 +4,7 @@ description: Deploy any app to Nexlayer and hand back a live URL that works. Use
 license: Apache-2.0
 metadata:
   author: nexlayer
-  version: "4.0.0"
+  version: "4.1.0"
 ---
 
 # Ship it with Nexlayer
@@ -18,33 +18,43 @@ The user wants the URL and a sentence saying it works. Don't make them choose in
 | You have | Do this |
 |---|---|
 | A shell, with the `nexlayer` CLI on it (`nexlayer --version` answers) | Run `nexlayer ship --json` in the repo. It runs the whole loop: check, build, deploy, verify, and explains any failure. Read **CLI** below. |
-| The Nexlayer MCP tools | Follow the **six steps** below. |
+| The Nexlayer MCP tools and the project's files (Claude Code, Cursor, an IDE) | Follow the **six steps** below. |
+| The Nexlayer MCP tools in a chat, with no files or shell (claude.ai, the Claude desktop or mobile app) | Follow the **six steps**, with the changes in **In a chat** below. The code must be on GitHub. |
 | Neither | Ask the user to connect the Nexlayer MCP: give them the steps in reference `MCP-SETUP` and let them run them. Connecting changes their agent settings, so never do it yourself. |
 
 ## The six steps (MCP)
 
-**1. Know the workspace.** Call `nexlayer_list_projects`. It lists the user's apps, their URLs and whether each is up.
-- Deploying under an existing app's `name` **updates that app in place**. Do that only when the user means that app.
-- For a new app, pick a name that isn't taken: the repo or folder name, lowercase, with hyphens.
+**1. Know the workspace and the code.**
+- Call `nexlayer_list_projects`. It lists the user's apps, their URLs and whether each is up.
+  - Deploying under an existing app's `name` **updates that app in place**. Do that only when the user means that app.
+  - For a new app, pick a name that isn't taken: the repo or folder name, lowercase, with hyphens. Call `nexlayer_check_plan` too: it confirms the user is signed in and says which plan they're on.
+- Read the code (in a chat: `nexlayer_analyze_github_repo` with `repoUrl`). Note, for each service:
+  - the port it listens on, and the address: it must be `0.0.0.0`, never `localhost` or `127.0.0.1`
+  - the environment variables it reads, and which of them are secrets
+  - variables baked into the browser bundle at build time (`NEXT_PUBLIC_*`, `VITE_*`, `REACT_APP_*`): these must be settled **before** step 2
+  - database migrations (Alembic, Prisma, Knex, Django): they run as a `job` (reference `EXAMPLES`, "Migration job")
 
 **2. Build the images.** Only code from the repo needs building. Public images like `postgres:16.4` don't.
 - Call `nexlayer_remote_build` with `repoUrl` (a GitHub URL or `owner/repo`) and `tag` (a git SHA or `v1.2.0`, never `latest`).
 - It returns a `buildId`. Call again with `buildId` about every 30 s until you see `## Build Complete`. Builds take 1–5 minutes.
 - Copy the exact `**Image:**` reference into `nexlayer.yaml`.
-- The build uses the Dockerfile committed in the repo, and writes one if there is none. Commit and **push** first: the build reads GitHub, not your disk. Show the user the files you added or changed and ask before you push.
-- Monorepo: one build per service, each with its own `contextPath`, `dockerfile` and `imageName` (`shop-web`, `shop-api`). Without `imageName`, every build pushes to the repo's name and overwrites the last.
+- The build uses the Dockerfile committed in the repo, and writes one if there is none. A written one can't set build-time browser variables: if the code reads any, commit a Dockerfile that sets them (reference `BUILD-AND-PUSH`).
+- Commit and **push** first: the build reads GitHub, not your disk. Show the user the files you added or changed and ask before you push.
+- Monorepo: one build per service, each with its own `contextPath`, `dockerfile` (both relative to the repo root) and `imageName` (`shop-web`, `shop-api`). Without `imageName`, every build pushes to the repo's name and overwrites the last.
 - The build reads the repo's default branch. Pushed somewhere else? Pass `branch`.
+- Updating an app: pass the `imageName` its current image already uses (the part after the last `/`, before the `:`), so the image keeps its name.
 - No GitHub repo, or the code isn't pushed: use the CLI's `nexlayer build <folder>`, which uploads local files. Without the CLI, ask the user to push to GitHub.
 
 **3. Write `nexlayer.yaml`** in the repo root. Follow **Writing nexlayer.yaml** below. For a stack that doesn't match the example, load reference `EXAMPLES` and start from the closest one. If the repo already has one, read it and keep its notation exactly (`${NAME}`, `<% URL %>`, `<name>.pod`).
 
-**4. Check it.** Call `nexlayer_validate_yaml` with `yamlContent`.
+**4. Check it.** Call `nexlayer_validate_yaml` with `yamlContent`: the file as written, with `${NAME}` placeholders still in. Real secret values go only to `nexlayer_deploy`.
 - Fix every error and deploy only on `Status: VALID`.
-- Then check the four things it can't see yet:
+- Then check the five things it can't see yet:
   - `command` / `entrypoint` are single strings
   - there are no unknown fields
   - every database has a volume
   - the first port of the public service is the port the app listens on
+  - every service listens on `0.0.0.0`, not `localhost` or `127.0.0.1` (when it doesn't, set the address in `command` or `entrypoint`, for example `entrypoint: "uvicorn app.main:app --host 0.0.0.0 --port 8000"`)
 
 **5. Deploy.** Call `nexlayer_deploy` with `yamlContent`.
 - From `## Deployment Submitted`, keep `**Application:**`, `**URL:**` and `**Environment:**`. Every later call needs the application name and environment.
@@ -53,13 +63,24 @@ The user wants the URL and a sentence saying it works. Don't make them choose in
 **6. Prove it works.** Never report a URL you haven't opened.
 - **Check its status:** call `nexlayer_check_deployment_status` with `applicationName` and `environment`.
   - If a service is crashing, the reply quotes the error lines from its logs. Fix the cause and go back to step 2 or 3.
-  - `Update failed, previous version still serving` means the new version never came up, and users still see the old one.
-- **Open it:** fetch the URL, and a real route if there is one (`/api/health`, sign-in).
+  - `Update failed: the new version won't start; the previous version is still serving.` means the new version never came up, and users still see the old one.
+- **Open it:** fetch the URL, and a real route if there is one (`/api/health`, sign-in). No way to fetch (some chats): ask the user to open it and tell you what they see. Until they do, say plainly that you haven't seen it working yourself.
   - A 503 saying the app is starting is normal for up to a minute.
-  - A 200 from `/` is not enough for an API app.
+  - A 200 from `/` is not enough for an API app. With no health route, a 401 from a protected route also shows the API answers.
   - Confirm it's the version you just shipped, not the previous one.
 
 Then tell the user: the URL, what's running, and anything they must do (for example add a key). One or two sentences.
+
+## In a chat
+
+In claude.ai or the Claude desktop or mobile app you have the Nexlayer tools but no files, shell or git. The six steps still apply, with these changes:
+
+- **Read the code** with `nexlayer_analyze_github_repo`. Code that isn't on GitHub can't be deployed from a chat: tell the user to push it, or to use Claude Code or the Nexlayer CLI.
+- **Fix in `nexlayer.yaml` first.** Most problems (bind address, port, start command, a missing variable) can be fixed with `command`, `entrypoint` or `vars`, with no change to the code.
+- **When the code must change**, give the user each edit exactly: the file path and the full new content, or the exact line to replace and its replacement. Ask them to commit it on GitHub, then build again. Tag each build with a new version (`v1`, `v2`, `v3`). Never reuse a tag.
+- **`nexlayer.yaml` lives in the chat.** When the app works, show the user the file with `${NAME}` placeholders (never real values) and suggest they commit it at the repo root. The next update then starts from it.
+- **Updating an app** needs the `nexlayer.yaml` it was last deployed with. Ask the user for it (from their repo) if it isn't in this chat. Never rebuild it from what the debug tools show: they don't show every field, and anything left out is dropped on deploy. If the user can't find it, say so and suggest making the change from Claude Code.
+
 
 ## Writing nexlayer.yaml
 
@@ -105,12 +126,13 @@ application:
    Anything else (`env`, `ports`, `environment`, `depends_on`) is silently ignored.
 2. **Names:** `application.name` is lowercase letters, digits and `-`, 3–64 characters (a `.` is allowed but dropped from the app's address, so avoid it). Pod names are lowercase letters, digits and `-`, unique, 2–64 characters.
 3. **Images** carry an immutable tag: `postgres:16.4`, a git SHA, `v1.2.0`. Never `latest`. Every image is `linux/amd64`.
-4. **Exactly one service has `path: /`.** Other public services use `/api`-style paths. Databases, caches and workers have no `path`. If the frontend serves its own `/api` routes (Next.js API routes, auth callbacks), give the separate API pod another path, such as `/backend`.
+4. **Exactly one service has `path: /`.** Other public services use `/api`-style paths. The prefix is kept: a request to `/api/tasks` reaches the service as `/api/tasks`, so its routes must start with `/api`. Databases, caches and workers have no `path`. If the frontend serves its own `/api` routes (Next.js API routes, auth callbacks), give the separate API pod another path, such as `/backend`.
 5. **`servicePorts` is a list of integers.** On a public service the **first** port must be the one the app listens on, because public traffic goes there. Apps listen on `0.0.0.0`, never `localhost`.
 6. **`vars` is a map** (`KEY: value`), never a list of `name`/`value` entries.
 7. **`command` and `entrypoint` are one string each.** A list makes the deploy fail.
    - `command` replaces the image's default arguments and is handed to the image's own entrypoint. For most images (`node`, `python`, `postgres`, `redis`) that runs your command as written: `command: "postgres -c max_connections=200"`. Images whose entrypoint is the program itself (`ollama/ollama`) need no `command`: `command: "ollama serve"` would run `ollama ollama serve`.
-   - To run something else entirely, set `entrypoint`: `entrypoint: "node server.js"`. Combined: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"' (the inner part in double quotes: only double quotes keep words together)`.
+   - To run something else entirely, set `entrypoint`: `entrypoint: "node server.js"`.
+   - Combined: `entrypoint: "sh"` with `command: '-c "npm run migrate && npm start"'`. The inner part is in double quotes, because only double quotes keep words together.
    - Most images need neither.
 8. **Addresses:**
    - **Service to service:** `<name>.pod:<port>` in `vars`, for example `db.pod:5432`. Never `localhost`.
@@ -135,16 +157,23 @@ Never write a real secret into a file that gets committed, and never ask the use
 - **Write secrets as `${NAME}`** in the committed file, for example `POSTGRES_PASSWORD: ${DB_PASSWORD}`. Use the same `${NAME}` everywhere the value is needed.
 - **With the CLI:** the user stores each value once with `nexlayer vault set NAME`, and `nexlayer ship` fills it in at deploy.
 - **With the MCP only:** the `yamlContent` you send to `nexlayer_deploy` must have every `${NAME}` replaced by its value. Build that copy in memory and never write it to disk.
-  - **Internal-only values** (a database password the app creates itself): on the **first** deploy, generate one with letters and digits only (`openssl rand -hex 24`; other characters break connection URLs and YAML). Put it only in the copy you send. Don't save it on the user's machine.
-    - Every later deploy must send the same value: the database keeps the password it started with, so a new one locks the app out of its own data and takes it down.
-    - **The app already exists** (it's in `nexlayer_list_projects`): never generate a new one. Read it back from the running database on Nexlayer (debug-nexlayer: open a shell on the db pod and read `POSTGRES_PASSWORD` from its environment). If the database isn't running, ask the user.
+  - **Internal-only values** (a database password, or a key the app signs sessions or tokens with, such as `SECRET_KEY` or `JWT_SECRET`): on the **first** deploy, generate one with letters and digits only (`openssl rand -hex 24`; other characters break connection URLs and YAML).
+    - **In a chat** (no shell): a database password that only the app uses can be 48 letters and digits you write yourself; it is less random, so say so. A signing key must be truly random: treat it as a value from outside (below), and suggest the user generates it with their password manager. Put it only in the copy you send. Don't save it on the user's machine.
+    - Every later deploy must send the same value: the database keeps the password it started with, so a new one locks the app out of its own data and takes it down. A new signing key signs every user out.
+    - **The app already exists** (it's in `nexlayer_list_projects`): never generate a new one. Read it back from the service that holds the original (the database pod for a database password, the app's pod for a signing key), after telling the user in one line that you're doing so:
+      1. `nexlayer_debug_deploy_proxy` with `environment` and `applicationName`
+      2. `nexlayer_debug_namespace_info` with `environment`, for the running copy's exact name
+      3. `nexlayer_debug_shell_open` on that copy, then `nexlayer_debug_shell_send` with `printenv POSTGRES_PASSWORD` (or the variable's name)
+      4. `nexlayer_debug_shell_close`, then `nexlayer_debug_destroy_proxy`
+    - Never repeat a secret's value in the chat or write it to a file. If the service isn't running, ask the user.
   - **Values from outside** (a payment or AI provider key): never look for them on the user's machine. Leave them out of the file you send, deploy, then tell the user each key the app needs, by name, and ask them to add it in the dashboard, under the app's **Secrets** tab, and click **Sync to cluster**. Check every service again once they've restarted.
 - **What Nexlayer does with a `${NAME}` that's still there:** it looks for a variable called `NAME` in any pod's `vars` in the same file. If none exists, the deploy is refused: `Cannot reference variable ${NAME} … unknown`.
 
 ## Updating an app
 
 - Deploy the same `name` again with new image tags. The URL stays the same.
-- **Keep the last `nexlayer.yaml` that worked.** If an update doesn't come up, deploying that file again restores the app.
+- A change to `nexlayer.yaml` alone (a new service, a variable) needs no rebuild: keep the current image tags.
+- **Keep the last `nexlayer.yaml` that worked:** commit it, with `${NAME}` placeholders. If an update doesn't come up, deploying that file again restores the app.
 - Never delete an app to "start fresh" unless the user asks. Deleting loses its data.
 
 ## When something fails
@@ -190,7 +219,7 @@ nexlayer help --json        # every command and the rules, in one call
 
 ## References
 
-Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):
+Read them from this skill's `references` folder (`references/<NAME>.md`) when it's there. Otherwise load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):
 
 | Reference | When |
 |---|---|

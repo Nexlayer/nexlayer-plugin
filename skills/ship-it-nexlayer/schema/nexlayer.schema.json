@@ -37,7 +37,7 @@
           "properties": {
             "registry": {
               "type": "string",
-              "description": "Registry hostname. It must match the host at the start of the private images.",
+              "description": "Registry hostname, for example ghcr.io. Nexlayer uses the login only for images written as <% REGISTRY %>/<path>:<tag>.",
               "examples": ["ghcr.io", "registry.gitlab.com"]
             },
             "username": {
@@ -47,7 +47,7 @@
             },
             "personalAccessToken": {
               "type": "string",
-              "description": "A read-only (pull) token. It is a secret: the committed file holds ${NAME}, and the real value is filled in only in the yamlContent sent to nexlayer_deploy, never written to disk.",
+              "description": "A read-only (pull) token. It is a secret: the committed file holds ${NAME}. The user stores the value with the CLI (nexlayer vault set NAME) and nexlayer ship fills it in; never ask for it in a chat.",
               "examples": ["${REGISTRY_TOKEN}"]
             }
           }
@@ -181,7 +181,7 @@
                 "description": "Files mounted into the container, for apps that read a credential from a file (a service-account JSON, a TLS key). They are not environment variables: for a secret in an environment variable, write ${NAME} in vars instead. Each entry needs name, data, mountPath and fileName; the app reads <mountPath>/<fileName>.",
                 "items": {
                   "type": "object",
-                  "required": ["name", "data", "fileName"],
+                  "required": ["name", "data", "mountPath", "fileName"],
                   "additionalProperties": false,
                   "properties": {
                     "name": {
@@ -192,7 +192,7 @@
                     },
                     "data": {
                       "type": "string",
-                      "description": "The file's contents. Never commit the real value: the committed file holds ${NAME}, and the value is filled in only in the yamlContent sent to nexlayer_deploy.",
+                      "description": "The file's contents. Never commit the real value: the committed file holds ${NAME}. The user stores the value with the CLI (nexlayer vault set NAME) and nexlayer ship fills it in; never ask for it in a chat.",
                       "examples": ["${SERVICE_ACCOUNT_JSON}"]
                     },
                     "mountPath": {
@@ -227,7 +227,7 @@
               },
               "useGPU": {
                 "type": "boolean",
-                "description": "Asks for a GPU for this pod. Use it only if the user's plan includes GPUs; check nexlayer_list_models first. Otherwise leave it out.",
+                "description": "Asks for a GPU for this pod. Use it only if the user's plan includes GPUs: nexlayer_check_plan says which plan they're on, and nexlayer_list_models says which plans include GPUs. Otherwise leave it out.",
                 "examples": [true]
               },
               "resourceType": {

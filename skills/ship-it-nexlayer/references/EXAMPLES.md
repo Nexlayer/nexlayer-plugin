@@ -108,7 +108,8 @@ application:
     - name: migrate
       image: registry.nexlayer.io/user_01example/invoices:3f2a91c
       resourceType: job             # runs once to completion, then stops
-      entrypoint: "npm run migrate" # retry until the database answers; safe to run twice
+      entrypoint: "sh"              # retries while the database starts; migrations must be safe to run twice
+      command: '-c "for i in 1 2 3 4 5 6 7 8 9 10; do npm run migrate && exit 0; sleep 6; done; exit 1"' 
       vars:
         DATABASE_URL: postgresql://invoices:${DB_PASSWORD}@db.pod:5432/invoices
     - name: cleanup
@@ -135,7 +136,7 @@ application:
 
 ## 5. AI app with its own model and vector search
 
-Use when the app runs an open model with Ollama and searches its own documents with Qdrant. Ollama needs no `command` or `entrypoint`: the image already serves on port 11434, and `command: ollama serve` would break it. The image ships with no model, so the app pulls one through Ollama's API on start, and the volume keeps it across restarts. A small model runs on CPU. Add `useGPU: true` only if the user's plan includes GPUs; check with `nexlayer_list_models` first.
+Use when the app runs an open model with Ollama and searches its own documents with Qdrant. Ollama needs no `command` or `entrypoint`: the image already serves on port 11434, and `command: ollama serve` would break it. The image ships with no model, so the app pulls one through Ollama's API on start, and the volume keeps it across restarts. A small model runs on CPU. Add `useGPU: true` only if the user's plan includes GPUs: `nexlayer_check_plan` says which plan they're on, and `nexlayer_list_models` says which plans include GPUs.
 
 ```yaml
 application:
