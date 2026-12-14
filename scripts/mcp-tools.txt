@@ -54,6 +54,7 @@ nexlayer_push_local_image
 nexlayer_remote_build
 nexlayer_revoke_api_key
 nexlayer_save_card
+nexlayer_some_new_tool
 nexlayer_submit_issue
 nexlayer_sync_skills
 nexlayer_upgrade_plan

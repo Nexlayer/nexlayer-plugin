@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (2026-12-14)
+
+Skills 4.1, synced from the Nexlayer MCP (claudecode-mcp-go 0d1eaae, live 12-14).
+
+- **Works in a chat as well as an editor.** `ship-it-nexlayer` 4.1.0 and `debug-nexlayer` 2.1.0 add an "In a chat" path for claude.ai and the Claude desktop and mobile apps, where there are no files, shell or git: read the repo with `nexlayer_analyze_github_repo`, fix in `nexlayer.yaml` first, give exact GitHub edits otherwise, and ask the user to open the URL when it can't be fetched.
+- **Reads the code before building:** the port and `0.0.0.0` bind, secrets, build-time browser variables (now set in a committed Dockerfile; Next.js steps included) and migrations (run as a job).
+- **Secrets:** existing apps read their database password back instead of making a new one; signing keys are truly random; outside tokens and secret files come only from the CLI vault, never pasted in a chat.
+- **Fixes:** the exact status line for a failed update; `entrypoint` for jobs; data imports that stop on the first error; the `/api` prefix is kept (checked on a live app); GPU advice names `nexlayer_check_plan`.
+- **Claude directory build:** rewrites updated for 4.1; the Next.js Dockerfile is described in prose there.
+
 ## 1.2.0 (2026-12-09)
 
 Ready for directory submission: the skills are rewritten, and the plugin no longer runs any code on your machine.

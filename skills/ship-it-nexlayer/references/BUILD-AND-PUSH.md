@@ -55,9 +55,17 @@ CMD ["node", "dist/server.js"]
 
 No build step (plain JavaScript)? Copy the source instead of `dist`: `COPY --from=build /app ./` and start the real entry file, for example `CMD ["node", "server.js"]`.
 
-**Next.js.** Set `output: "standalone"` in `next.config.js`. Same build stage as above, without the prune; `NEXT_PUBLIC_*` values are fixed there. Final stage (drop the `public` line if the app has no `public/`):
+**Next.js.** Set `output: "standalone"` in the Next.js config (`next.config.js`, `.mjs` or `.ts`): `output: "standalone",` inside the exported config object. `NEXT_PUBLIC_*` values are baked in by `npm run build`, so set each one with `ENV` before that line. Drop the `public` line if the app has no `public/`.
 
 ```dockerfile
+FROM node:20.18-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ENV NEXT_PUBLIC_SITE_NAME="Recipes"
+RUN npm run build
+
 FROM node:20.18-alpine
 WORKDIR /app
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
@@ -93,7 +101,8 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/server ./cmd/server
 
-FROM alpine:3.20
+# distroless includes CA certificates, so outbound HTTPS works
+FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/server /server
 EXPOSE 8080
 ENTRYPOINT ["/server"]

@@ -108,7 +108,7 @@ Pick one:
   - name: migrate
     image: registry.nexlayer.io/user_01example/shop-api:3f2a91c
     resourceType: job
-    command: "npm run migrate"     # a script in package.json; dev tools may be pruned from the image
+    entrypoint: "npm run migrate"  # a script in package.json; dev tools may be pruned from the image
     vars:
       DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
   ```

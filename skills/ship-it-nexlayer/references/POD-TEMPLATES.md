@@ -127,7 +127,7 @@ Connect from another pod with: `OLLAMA_URL: http://ollama.pod:11434`
 
 - **No `command`, no `entrypoint`.** The image already runs `ollama serve` on all interfaces. `command: "ollama serve"` becomes `ollama ollama serve` and fails.
 - The image ships with no model. Have the app pull the model it needs on start (`POST /api/pull` with the model name). The volume keeps it, so later starts skip the download.
-- A small model (around 3B parameters) runs on CPU. Add `useGPU: true` only if the user's plan includes GPUs; check with `nexlayer_list_models` first.
+- A small model (around 3B parameters) runs on CPU. Add `useGPU: true` only if the user's plan includes GPUs: `nexlayer_check_plan` says which plan they're on, and `nexlayer_list_models` says which plans include GPUs.
 
 ## The app's own code
 

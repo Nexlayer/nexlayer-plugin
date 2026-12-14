@@ -50,13 +50,14 @@ Dump the old database with the user's help (`pg_dump --no-owner --no-acl`, `mysq
   image: alpine:3.20
   resourceType: job
   entrypoint: "sh"
-  command: '-c "apk add --no-cache postgresql16-client && until pg_isready -d $TARGET_DATABASE_URL; do sleep 2; done && pg_dump --no-owner --no-acl $SOURCE_DATABASE_URL | psql $TARGET_DATABASE_URL"'
+  command: '-c "set -o pipefail && apk add --no-cache postgresql16-client && until pg_isready -d $TARGET_DATABASE_URL; do sleep 2; done && pg_dump --no-owner --no-acl $SOURCE_DATABASE_URL | psql -v ON_ERROR_STOP=1 --single-transaction $TARGET_DATABASE_URL"'
   vars:
-    SOURCE_DATABASE_URL: ${OLD_DATABASE_URL}
+    SOURCE_DATABASE_URL: ${OLD_DATABASE_URL}   # the old database's address: from the CLI vault, never pasted in a chat
     TARGET_DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 ```
 
-- `$NAME` without braces is read by the shell when the job runs. `${NAME}` is filled in by Nexlayer at deploy.
+- `$NAME` without braces is read by the shell when the job runs. `${NAME}` is a secret placeholder: keep it in the committed file. With the CLI, `nexlayer vault set` stores the value and `nexlayer ship` fills it in; with the MCP, the value goes only into the `yamlContent` sent to `nexlayer_deploy` (see Secrets in `SKILL.md`).
+- Import into an empty database, before the app's own migrations run: `ON_ERROR_STOP` makes the job fail instead of reporting success with half the data.
 - The file needs `version: 2.0`. Remove the job from `nexlayer.yaml` once it succeeds, and deploy again, so it never runs twice.
 
 **The debug tools.** For a small plain-SQL dump, or when the old database isn't reachable:
@@ -64,7 +65,7 @@ Dump the old database with the user's help (`pg_dump --no-owner --no-acl`, `mysq
 2. `nexlayer_debug_namespace_info` to get the database's running copy name (`<app>-db-<suffix>`).
 3. `nexlayer_debug_file_copy_to` with that `pod`, `path: /tmp/dump.sql` and the dump text as `content`.
 4. `nexlayer_debug_shell_open` on the same pod, then `nexlayer_debug_shell_send`:
-   - Postgres: `psql -U app -d app -f /tmp/dump.sql`
+   - Postgres: `psql -v ON_ERROR_STOP=1 --single-transaction -U app -d app -f /tmp/dump.sql`
    - MySQL: `mysql -u root -p"$MYSQL_ROOT_PASSWORD" app < /tmp/dump.sql`
 5. Check a few row counts with `nexlayer_debug_db_query`, then `rm /tmp/dump.sql`.
 
@@ -73,16 +74,16 @@ Files a user uploaded to the old platform move the same way: to a volume through
 ## 6. Update everything outside the app
 
 External services need the real URL, not the placeholder. Take it from the `**URL:**` line of the deploy reply (or the custom domain, once set):
-- OAuth providers: add `https://<the-url>/<callback path>` as a redirect URI.
+- OAuth providers: add `<the-url>/<callback path>` as a redirect URI. The `**URL:**` line already starts with `https://`.
 - Webhooks (payments, git, chat): point them at the new URL.
 - Allowlists on external databases or APIs that check the caller.
 
 ## 7. Custom domain, then cut over
 
 1. **Warn the user first:** switching nameservers moves the whole domain, including email (MX), verification (TXT) and every other subdomain. Ask them to list their current DNS records, and don't switch until they've confirmed how those records will be kept.
-2. `nexlayer_add_domain_to_profile` with `rootDomain`. It returns nameservers.
+2. `nexlayer_check_domain_configuration`, then `nexlayer_add_domain_to_profile`, each with `rootDomain` (the root domain, even if only `blog.example.com` moves). It returns nameservers.
 3. The user sets those nameservers at their domain registrar.
-4. `nexlayer_verify_name_servers_configuration` with `rootDomain` until it confirms. Nameserver changes can take hours to spread.
+4. `nexlayer_verify_name_servers_configuration` with `rootDomain`. Nameserver changes can take hours to spread: if it isn't verified yet, tell the user and check again when they come back.
 5. Set `application.url` to the bare domain (no `https://`), deploy, open it.
 
 Cut over in this order: final data copy (pause writes on the old app first if the user can), nameserver switch, then watch the new app's logs. Keep the old platform running until the user confirms traffic has moved and nothing is missing. Then they can shut it down.

@@ -42,6 +42,13 @@ NODE_PY_GO = """**Node.** Use a build stage that adds every dependency (dev ones
 
 """
 
+NEXT_JS = """**Next.js.** Set `output: "standalone"` in the Next.js config (`next.config.js`, `.mjs` or `.ts`), inside the exported config object. Use two stages:
+
+- **Build stage** (`node:20.18-alpine`): add the dependencies from the committed lockfile, copy the code, set each `NEXT_PUBLIC_*` value with `ENV` (for example `ENV NEXT_PUBLIC_SITE_NAME="Recipes"`), then run the build. These values are baked in by the build, so the `ENV` lines must come before it.
+- **Final stage** (`node:20.18-alpine`): set `ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000`, copy `/app/.next/standalone` to `./`, `/app/.next/static` to `./.next/static` and `/app/public` to `./public` (skip `public` if the app has none), then `EXPOSE 3000` and `CMD ["node", "server.js"]`.
+
+"""
+
 PYTHON_GO = """**Python (FastAPI, Flask, Django).** Add the dependencies from the committed dependency file, copy the code, and start the server through `exec` so it is the main process and gets the shutdown signal:
 
 ```dockerfile
@@ -82,7 +89,7 @@ edit(f"{SKILL}/SKILL.md", [
     ("Don't look for other credentials", "Don't look for other sign-ins"),
     ("When `nexlayer` is installed, prefer it.", "When the `nexlayer` command is available, prefer it."),
     # The references ship in this plugin: read them here, never fetch instructions from a server.
-    ("Load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):",
+    ("Read them from this skill's `references` folder (`references/<NAME>.md`) when it's there. Otherwise load with `nexlayer_get_skill_content` (`skillName: ship-it-nexlayer`, `reference: <NAME>`):",
      "Read them from this skill's `references` folder (`references/<NAME>.md`):"),
     ("| `MCP-SETUP` | Connecting Nexlayer to an agent |\n", ""),
 ])
@@ -95,9 +102,10 @@ edit(f"{SKILL}/references/TROUBLESHOOTING.md", [
 edit(f"{SKILL}/references/BUILD-AND-PUSH.md", [
     ("- If `nexlayer` is installed: `nexlayer build <folder>`", "- If the `nexlayer` command is available: `nexlayer build <folder>`"),
     ("Add a `.dockerignore` with `node_modules`, `.git`, `.env`, so secrets", "Add a `.dockerignore` with `node_modules`, `.git` and local secrets files, so secrets"),
-], fn=lambda s: section(
+], fn=lambda s: section(section(
     section(s, "**Node (API or server-rendered app).**", "No build step (plain JavaScript)?", NODE_PY_GO),
-    "**Python (FastAPI, Flask, Django).**", "**Static site or single-page app", PYTHON_GO + "\n"))
+    "**Python (FastAPI, Flask, Django).**", "**Static site or single-page app", PYTHON_GO + "\n"),
+    "**Next.js.**", "**Python (FastAPI, Flask, Django).**", NEXT_JS))
 edit(f"{SKILL}/references/BUILD-AND-PUSH.md", [
     ("No build step (plain JavaScript)? Copy the source instead of `dist`: `COPY --from=build /app ./` and start the real entry file, for example `CMD [\"node\", \"server.js\"]`.",
      "No build step (plain JavaScript)? Copy the source instead of `dist` and start the real entry file, for example `CMD [\"node\", \"server.js\"]`."),
@@ -123,18 +131,20 @@ edit(f"{SKILL}/references/MIGRATION.md", [
     ("""  image: alpine:3.20
   resourceType: job
   entrypoint: "sh"
-  command: '-c "apk add --no-cache postgresql16-client && until pg_isready -d $TARGET_DATABASE_URL; do sleep 2; done && pg_dump --no-owner --no-acl $SOURCE_DATABASE_URL | psql $TARGET_DATABASE_URL"'
+  command: '-c "set -o pipefail && apk add --no-cache postgresql16-client && until pg_isready -d $TARGET_DATABASE_URL; do sleep 2; done && pg_dump --no-owner --no-acl $SOURCE_DATABASE_URL | psql -v ON_ERROR_STOP=1 --single-transaction $TARGET_DATABASE_URL"'
   vars:
-    SOURCE_DATABASE_URL: ${OLD_DATABASE_URL}
+    SOURCE_DATABASE_URL: ${OLD_DATABASE_URL}   # the old database's address: from the CLI vault, never pasted in a chat
     TARGET_DATABASE_URL: postgresql://app:${DB_PASSWORD}@db.pod:5432/app
 """, """  image: postgres:16-alpine
   resourceType: job
   entrypoint: "sh"
-  command: '-c "until pg_isready -d postgresql://app:${DB_PASSWORD}@db.pod:5432/app; do sleep 2; done && pg_dump --no-owner --no-acl ${OLD_DATABASE_URL} | psql postgresql://app:${DB_PASSWORD}@db.pod:5432/app"'
+  command: '-c "set -o pipefail && until pg_isready -d postgresql://app:${DB_PASSWORD}@db.pod:5432/app; do sleep 2; done && pg_dump --no-owner --no-acl ${OLD_DATABASE_URL} | psql -v ON_ERROR_STOP=1 --single-transaction postgresql://app:${DB_PASSWORD}@db.pod:5432/app"'
 """),
-    ("- `$NAME` without braces is read by the shell when the job runs. `${NAME}` is filled in by Nexlayer at deploy.\n", "- `${OLD_DATABASE_URL}` and `${DB_PASSWORD}` are filled in at deploy, like every secret.\n"),
+    ("- `$NAME` without braces is read by the shell when the job runs. `${NAME}` is a secret placeholder: keep it in the committed file. With the CLI, `nexlayer vault set` stores the value and `nexlayer ship` fills it in; with the MCP, the value goes only into the `yamlContent` sent to `nexlayer_deploy` (see Secrets in `SKILL.md`).\n",
+     "- `${OLD_DATABASE_URL}` and `${DB_PASSWORD}` are secret placeholders: keep them in the committed file. The old database's address comes from the user through the CLI vault (`nexlayer vault set OLD_DATABASE_URL`), never pasted in a chat; `${DB_PASSWORD}` is filled in like every secret (see Secrets in `SKILL.md`).\n"),
     ("""   - MySQL: `mysql -u root -p"$MYSQL_ROOT_PASSWORD" app < /tmp/dump.sql`""", """   - MySQL: `mysql -u root -p app < /tmp/dump.sql`, then send the root password when it asks"""),
 ])
+
 
 for p in sorted(out.rglob("*.md")):
     s = p.read_text()
