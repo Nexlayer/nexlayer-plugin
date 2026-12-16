@@ -24,6 +24,14 @@ The plugin runs no code on your machine. Everything in it is instructions for yo
 
 ## Install
 
+### Any agent: skills only
+
+```bash
+npx skills add Nexlayer/nexlayer-plugin
+```
+
+Installs the `ship-it-nexlayer` and `debug-nexlayer` skills into every coding agent the [skills CLI](https://skills.sh) supports. Add the Nexlayer MCP server with `npx @nexlayer/mcp-install`, or install the full plugin below.
+
 ### Cursor
 
 Open **Customize** in the sidebar, find **Nexlayer**, select **Install**, and choose project or user scope.
